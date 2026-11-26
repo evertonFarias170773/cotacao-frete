@@ -24,20 +24,20 @@
     "serie": 1,
     "chave": "43260946867029000176550010000123451123456780",
     "valorTotalCentavos": 121500,
-    "autorizadaEm": "2026-09-28T10:00:00-03:00",
+    "autorizadaEm": "2026-09-28T13:00:00.000Z",
     "xml": null
   },
   "volumes": {
     "quantidadeCaixas": 1,
     "pesoBrutoKg": 9.45,
     "pesoLiquidoKg": 9,
-    "volumes": [{ "quantidade": 1, "especie": "CAIXA", "pesoBrutoKg": 9.45, "pesoLiquidoKg": 9 }]
+    "volumes": [{ "quantidade": 1, "especie": "Caixa", "pesoBrutoKg": 9.45, "pesoLiquidoKg": 9 }]
   },
   "frete": [
     {
       "remessa": "porto-alegre",
       "tipo": "envio",
-      "origem": "poa",
+      "origem": "Porto Alegre/RS",
       "transportadora": "Correios",
       "servico": "PAC",
       "melhorEnvioServicoId": null,

@@ -69,6 +69,13 @@ const errorCode = (body: unknown): string => {
   return typeof erro?.codigo === "string" ? erro.codigo : "";
 };
 
+/** The field the system refused (400 CAMPO_INVALIDO), when it is one of the label's own fields. */
+const FIELDS = new Set(["melhorEnvioId", "transportadora", "servico", "valorPagoCentavos", "rastreio", "linkRastreio", "situacao"]);
+const errorField = (body: unknown): string | null => {
+  const campo = (body as { erro?: { campo?: unknown } } | null)?.erro?.campo;
+  return typeof campo === "string" && FIELDS.has(campo) ? campo : null;
+};
+
 /** Turns any non-2xx answer into a message the screen can show. */
 function failure(sale: number, reply: Reply | null): QuoteError {
   if (!reply) {
@@ -79,6 +86,12 @@ function failure(sale: number, reply: Reply | null): QuoteError {
   if (reply.status === 404) return new QuoteError(404, "Venda não encontrada no sistema.");
   if (reply.status === 409 && BLOCKS[code]) return new QuoteError(409, BLOCKS[code]);
   if (reply.status === 429) return new QuoteError(429, "Muitas consultas seguidas ao sistema. Espere 1 minuto.");
+  if (reply.status === 400 && code === "CAMPO_INVALIDO") {
+    // Trying again sends the same data: this one needs a fix, not a retry.
+    const field = errorField(reply.body);
+    logFailure(sale, `campo inválido${field ? ` ${field}` : ""}`);
+    return new QuoteError(422, `O sistema recusou os dados do envio${field ? ` (campo ${field})` : ""}. Avise o suporte do app.`);
+  }
   if (reply.status === 401) {
     logFailure(sale, "chave recusada");
     return new QuoteError(502, "O sistema recusou a chave de acesso. Confira a configuração.");

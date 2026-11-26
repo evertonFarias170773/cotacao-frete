@@ -118,7 +118,7 @@ O script `node scripts/spike-sandbox.mjs` percorre o fluxo inteiro da API no san
 
 O botão "Gerar etiqueta" de uma venda no `/sistema` do site abre o app em `/?venda=<número>`, com a venda já carregada (se for preciso entrar com a senha, o número volta depois do login). O número também pode ser digitado no quadro "Venda do sistema".
 
-- **O que vem da venda:** destinatário e endereço de entrega, a NF-e (número, chave, valor e XML), as caixas e o frete escolhido na venda. Contrato em `docs/LOJA-CONTRATO.md` do site, seção "Sistema ↔ Frete".
+- **O que vem da venda:** destinatário e endereço de entrega, a NF-e (número, chave, valor e XML), as caixas e o frete escolhido na venda. Contrato em `docs/LOJA-CONTRATO.md` do site, seção "Sistema ↔ Frete" (D-217, publicada no commit 8fb8cf0).
 - **Origem:** Porto Alegre por padrão, e pode ser trocada na tela. O CEP de destino é o da entrega e fica travado.
 - **Caixas:** montadas pelo peso bruto da nota, como no Vibe (base do Triband, altura pelo peso). O valor declarado é o valor da nota, dividido pelo peso das caixas.
 - **Nota:** o XML entra como se tivesse sido importado, com as mesmas checagens (CEP, valor, protocolo de autorização e CNPJ do emitente). Sem XML, ou com CEP diferente do da entrega, a nota vai só pela chave.

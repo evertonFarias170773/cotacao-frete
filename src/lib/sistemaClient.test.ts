@@ -137,6 +137,13 @@ describe("recordLabel", () => {
     expect(calls[0].headers.get("content-type")).toBe("application/json");
   });
 
+  test("a field the system refuses (400 CAMPO_INVALIDO) is named, not shown as 'unavailable'", async () => {
+    stubFetch(() => json(400, { erro: { codigo: "CAMPO_INVALIDO", mensagem: "texto do site", campo: "rastreio" } }));
+    const error = await failure(recordLabel(1001, record));
+    expect(error.status).toBe(422);
+    expect(error.message).toBe("O sistema recusou os dados do envio (campo rastreio). Avise o suporte do app.");
+  });
+
   test("a label cancelled in the system cannot come back", async () => {
     stubFetch(() => problem(409, "ENVIO_CANCELADO"));
     expect(await failure(recordLabel(1001, record))).toMatchObject({ status: 409, message: "Essa etiqueta já está cancelada no sistema." });
