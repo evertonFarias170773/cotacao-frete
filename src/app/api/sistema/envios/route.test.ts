@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubEnv("MELHOR_ENVIO_TOKEN", "token");
   vi.stubEnv("MELHOR_ENVIO_ENV", "sandbox");
   vi.stubEnv("SISTEMA_API_URL", SISTEMA);
-  vi.stubEnv("SISTEMA_API_KEY", KEY);
+  vi.stubEnv("SISTEMA_FRETE_KEY", KEY);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 

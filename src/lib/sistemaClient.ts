@@ -17,15 +17,19 @@ const BLOCKS: Record<string, string> = {
 
 type Config = { url: string; key: string; mock: boolean };
 
+/** The site's door for the label app, used when SISTEMA_API_URL is not set. */
+export const DEFAULT_SISTEMA_API_URL = "https://www.dsegbrasil.com.br/api/sistema/frete";
+
 /**
- * SISTEMA_API_URL is the address up to /frete; SISTEMA_API_KEY is the site's SISTEMA_FRETE_KEY.
- * "mock" answers with fictitious sales, only outside Vercel production (local tests).
+ * The key is SISTEMA_FRETE_KEY, the same name and value as on the site (SISTEMA_API_KEY is
+ * accepted too). SISTEMA_API_URL is optional, up to /frete; "mock" answers with fictitious
+ * sales, only outside Vercel production (local tests).
  */
 function sistemaConfig(): Config | null {
-  const url = process.env.SISTEMA_API_URL?.trim().replace(/\/+$/, "") ?? "";
+  const url = process.env.SISTEMA_API_URL?.trim().replace(/\/+$/, "") || DEFAULT_SISTEMA_API_URL;
   if (url === "mock") return process.env.VERCEL_ENV === "production" ? null : { url, key: "", mock: true };
-  const key = process.env.SISTEMA_API_KEY?.trim();
-  return url && key ? { url, key, mock: false } : null;
+  const key = process.env.SISTEMA_FRETE_KEY?.trim() || process.env.SISTEMA_API_KEY?.trim();
+  return key ? { url, key, mock: false } : null;
 }
 
 export function sistemaConfigured(): boolean {

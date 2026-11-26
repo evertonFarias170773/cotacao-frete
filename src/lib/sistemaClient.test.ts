@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { QuoteError } from "./errors";
 import type { LabelRecord } from "./sistema";
-import { SISTEMA_UNAVAILABLE, fetchSale, recordLabel, sistemaConfigured } from "./sistemaClient";
+import { DEFAULT_SISTEMA_API_URL, SISTEMA_UNAVAILABLE, fetchSale, recordLabel, sistemaConfigured } from "./sistemaClient";
 import raw from "./__fixtures__/sistema-venda.json";
 
 const KEY = "k".repeat(40);
@@ -50,7 +50,8 @@ const record: LabelRecord = {
 
 beforeEach(() => {
   vi.stubEnv("SISTEMA_API_URL", `${BASE}/`);
-  vi.stubEnv("SISTEMA_API_KEY", KEY);
+  vi.stubEnv("SISTEMA_FRETE_KEY", KEY);
+  vi.stubEnv("SISTEMA_API_KEY", "");
   vi.stubEnv("VERCEL_ENV", "");
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -62,15 +63,33 @@ afterEach(() => {
 });
 
 describe("sistemaConfigured", () => {
-  test("needs both the address and the key", () => {
+  test("needs the key: SISTEMA_FRETE_KEY, or SISTEMA_API_KEY as an alternative", () => {
     expect(sistemaConfigured()).toBe(true);
-    vi.stubEnv("SISTEMA_API_KEY", " ");
+    vi.stubEnv("SISTEMA_FRETE_KEY", " ");
     expect(sistemaConfigured()).toBe(false);
+    vi.stubEnv("SISTEMA_API_KEY", KEY);
+    expect(sistemaConfigured()).toBe(true);
+  });
+
+  test("SISTEMA_FRETE_KEY wins over SISTEMA_API_KEY", async () => {
+    vi.stubEnv("SISTEMA_API_KEY", "outra-chave");
+    const calls = stubFetch(() => json(200, raw));
+    await fetchSale(1001);
+    expect(calls[0].headers.get("x-api-key")).toBe(KEY);
+  });
+
+  test("without SISTEMA_API_URL, the site's address is used", async () => {
+    vi.stubEnv("SISTEMA_API_URL", "");
+    const calls = stubFetch(() => json(200, raw));
+    expect(sistemaConfigured()).toBe(true);
+    await fetchSale(1001);
+    expect(calls[0].url).toBe(`${DEFAULT_SISTEMA_API_URL}/vendas/1001`);
+    expect(DEFAULT_SISTEMA_API_URL).toBe("https://www.dsegbrasil.com.br/api/sistema/frete");
   });
 
   test("the fictitious system works locally and never in Vercel production", () => {
     vi.stubEnv("SISTEMA_API_URL", "mock");
-    vi.stubEnv("SISTEMA_API_KEY", "");
+    vi.stubEnv("SISTEMA_FRETE_KEY", "");
     expect(sistemaConfigured()).toBe(true);
     vi.stubEnv("VERCEL_ENV", "production");
     expect(sistemaConfigured()).toBe(false);
@@ -120,8 +139,8 @@ describe("fetchSale", () => {
     expect((await failure(fetchSale(1001))).message).toBe(SISTEMA_UNAVAILABLE);
   });
 
-  test("without configuration nothing is called", async () => {
-    vi.stubEnv("SISTEMA_API_URL", "");
+  test("without a key nothing is called", async () => {
+    vi.stubEnv("SISTEMA_FRETE_KEY", "");
     const calls = stubFetch(() => json(200, raw));
     expect((await failure(fetchSale(1001))).status).toBe(503);
     expect(calls).toHaveLength(0);
@@ -153,7 +172,7 @@ describe("recordLabel", () => {
 describe("the fictitious system (SISTEMA_API_URL=mock)", () => {
   beforeEach(() => {
     vi.stubEnv("SISTEMA_API_URL", "mock");
-    vi.stubEnv("SISTEMA_API_KEY", "");
+    vi.stubEnv("SISTEMA_FRETE_KEY", "");
   });
 
   test("sale 1001 comes with the fictitious NF-e, and a recorded label shows up in it", async () => {

@@ -18,7 +18,7 @@ function stubSistema(status: number, body: unknown) {
 beforeEach(() => {
   useTestSession();
   vi.stubEnv("SISTEMA_API_URL", "https://site.example.com/api/sistema/frete");
-  vi.stubEnv("SISTEMA_API_KEY", KEY);
+  vi.stubEnv("SISTEMA_FRETE_KEY", KEY);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 

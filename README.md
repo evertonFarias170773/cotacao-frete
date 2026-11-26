@@ -25,8 +25,8 @@ Variáveis de ambiente (lidas **só no servidor**, nunca chegam ao navegador):
 | `SENDERS_JSON` | Dados completos do remetente de cada origem, em JSON de uma linha. Fica fora do código porque o repositório é público. Formato em `.env.example`. |
 | `VIBE_API_URL` | Endereço completo da API de pedidos do Vibe, até `/pedidos`, sem barra no fim. Opcional. |
 | `VIBE_API_KEY` | Chave de acesso à API do Vibe. Sem ela e sem a URL, o quadro "Pedido do Vibe" não aparece. |
-| `SISTEMA_API_URL` | Endereço da porta de frete do sistema da loja, até `/frete`, sem barra no fim. `mock` usa vendas fictícias (só fora da produção da Vercel). Opcional. |
-| `SISTEMA_API_KEY` | Mesma chave que o site tem em `SISTEMA_FRETE_KEY`. Sem ela e sem a URL, o quadro "Venda do sistema" não aparece. |
+| `SISTEMA_FRETE_KEY` | Chave da porta de frete do sistema da loja: o mesmo nome e o mesmo valor que estão no site. Sem ela, o quadro "Venda do sistema" não aparece. `SISTEMA_API_KEY` também é aceita no lugar dela. |
+| `SISTEMA_API_URL` | Opcional. Endereço da porta de frete, até `/frete`, sem barra no fim; sem ela, vale `https://www.dsegbrasil.com.br/api/sistema/frete`. `mock` usa vendas fictícias (só fora da produção da Vercel). |
 
 O token precisa dos escopos de carrinho, compra, geração, impressão, cancelamento, saldo e envios, e não só `shipping-calculate`. A lista está no plano em `docs/superpowers/plans/`.
 
