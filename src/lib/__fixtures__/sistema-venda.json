@@ -1,0 +1,50 @@
+{
+  "ok": true,
+  "numero": 1001,
+  "origemPadrao": "poa",
+  "destinatario": {
+    "nome": "Cliente Ficticio Comercio LTDA",
+    "documento": "11222333000181",
+    "inscricaoEstadual": null,
+    "telefone": "(11) 3333-4444",
+    "email": "compras@example.com",
+    "enderecoEntrega": {
+      "cep": "01018-020",
+      "logradouro": "Rua Anita Garibaldi",
+      "numero": "25",
+      "complemento": null,
+      "bairro": "Se",
+      "cidade": "Sao Paulo",
+      "uf": "sp",
+      "codigoIbge": "3550308"
+    }
+  },
+  "nota": {
+    "numero": 12345,
+    "serie": 1,
+    "chave": "43260946867029000176550010000123451123456780",
+    "valorTotalCentavos": 121500,
+    "autorizadaEm": "2026-09-28T10:00:00-03:00",
+    "xml": null
+  },
+  "volumes": {
+    "quantidadeCaixas": 1,
+    "pesoBrutoKg": 9.45,
+    "pesoLiquidoKg": 9,
+    "volumes": [{ "quantidade": 1, "especie": "CAIXA", "pesoBrutoKg": 9.45, "pesoLiquidoKg": 9 }]
+  },
+  "frete": [
+    {
+      "remessa": "porto-alegre",
+      "tipo": "envio",
+      "origem": "poa",
+      "transportadora": "Correios",
+      "servico": "PAC",
+      "melhorEnvioServicoId": null,
+      "valorCentavos": 6883,
+      "prazoDiasUteis": 6
+    }
+  ],
+  "freteCentavos": 6883,
+  "envios": []
+}

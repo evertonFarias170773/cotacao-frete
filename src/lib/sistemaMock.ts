@@ -1,0 +1,100 @@
+import "server-only";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+/**
+ * A fictitious /sistema for local tests (SISTEMA_API_URL=mock), until the site publishes its side.
+ * Never active in Vercel production (sistemaClient checks it). Answers like the real contract:
+ *
+ * - 1001: approved sale with the fictitious NF-e (src/lib/__fixtures__/nfe-ficticia.xml), Correios PAC;
+ * - 1002: 409 SEM_NOTA · 1003: 409 NAO_APROVADA · 1004: 409 FRETE_SEM_ETIQUETA · anything else: 404.
+ *
+ * Labels recorded with POST stay in memory until the server restarts.
+ */
+
+const labels = new Map<string, Record<string, unknown>>();
+
+const fail = (status: number, codigo: string, mensagem: string) => ({ status, body: { erro: { codigo, mensagem, campo: null } } });
+
+async function fictitiousXml(): Promise<string | null> {
+  try {
+    return await readFile(path.join(process.cwd(), "src/lib/__fixtures__/nfe-ficticia.xml"), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+async function sale1001() {
+  return {
+    ok: true,
+    numero: 1001,
+    origemPadrao: "poa",
+    destinatario: {
+      nome: "Cliente Ficticio Comercio LTDA",
+      documento: "11222333000181",
+      inscricaoEstadual: null,
+      telefone: "1133334444",
+      email: "compras@example.com",
+      enderecoEntrega: {
+        cep: "01018020",
+        logradouro: "Rua Anita Garibaldi",
+        numero: "25",
+        complemento: null,
+        bairro: "Se",
+        cidade: "Sao Paulo",
+        uf: "SP",
+        codigoIbge: "3550308",
+      },
+    },
+    nota: {
+      numero: 12345,
+      serie: 1,
+      chave: "43260946867029000176550010000123451123456780",
+      valorTotalCentavos: 121500,
+      autorizadaEm: "2026-09-28T10:00:00-03:00",
+      xml: await fictitiousXml(),
+    },
+    volumes: {
+      quantidadeCaixas: 1,
+      pesoBrutoKg: 9.45,
+      pesoLiquidoKg: 9,
+      volumes: [{ quantidade: 1, especie: "CAIXA", pesoBrutoKg: 9.45, pesoLiquidoKg: 9 }],
+    },
+    frete: [
+      {
+        remessa: "porto-alegre",
+        tipo: "envio",
+        origem: "poa",
+        transportadora: "Correios",
+        servico: "PAC",
+        melhorEnvioServicoId: null,
+        valorCentavos: 6883,
+        prazoDiasUteis: 6,
+      },
+    ],
+    freteCentavos: 6883,
+    envios: [...labels.values()],
+  };
+}
+
+export async function mockSistemaFetch(method: "GET" | "POST", url: string, body: unknown) {
+  const match = /^\/vendas\/(\d{1,9})(\/envio)?$/.exec(url);
+  const number = match ? Number(match[1]) : 0;
+  if (number === 1002) return fail(409, "SEM_NOTA", "A venda não tem NF-e de produção autorizada.");
+  if (number === 1003) return fail(409, "NAO_APROVADA", "A venda não está aprovada.");
+  if (number === 1004) return fail(409, "FRETE_SEM_ETIQUETA", "O frete desta venda é FOB ou retirada.");
+  if (number !== 1001) return fail(404, "NAO_ENCONTRADA", "Venda não encontrada.");
+
+  if (method === "GET" && !match?.[2]) return { status: 200, body: await sale1001() };
+  if (method === "POST" && match?.[2]) {
+    const record = body as Record<string, unknown>;
+    const id = String(record.melhorEnvioId);
+    const before = labels.get(id);
+    if (before?.situacao === "cancelada" && record.situacao !== "cancelada") {
+      return fail(409, "ENVIO_CANCELADO", "Esta etiqueta já foi cancelada: gere outra.");
+    }
+    labels.set(id, { ...before, ...record });
+    return { status: 200, body: { ok: true, numero: number, criado: !before, envio: labels.get(id) } };
+  }
+  return fail(405, "METODO", "Método não aceito.");
+}

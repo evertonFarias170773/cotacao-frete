@@ -16,6 +16,7 @@ export type ShipmentSummary = {
   paid: boolean;
   generated: boolean;
   fromApp: boolean;
+  saleNumber: number | null;
 };
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -55,6 +56,11 @@ export function ShipmentRow({ shipment, children }: { shipment: ShipmentSummary;
             <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>
               {STATUS_LABELS[shipment.status] ?? shipment.status}
             </span>
+            {shipment.saleNumber !== null && (
+              <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-xs text-zinc-500 dark:border-zinc-700">
+                venda {shipment.saleNumber}
+              </span>
+            )}
             {shipment.fromApp && (
               <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-xs text-zinc-500 dark:border-zinc-700">
                 pelo app

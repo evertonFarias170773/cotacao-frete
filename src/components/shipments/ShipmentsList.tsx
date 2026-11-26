@@ -8,6 +8,7 @@ import { formatCurrency } from "@/lib/format";
 import { loadPendingPayment, type PendingPayment } from "@/lib/storage";
 import { LabelPanel } from "../payment/LabelPanel";
 import { PaymentPanel } from "../payment/PaymentPanel";
+import { SaleRegistration } from "../sistema/SaleRegistration";
 import { ShipmentRow, type ShipmentSummary } from "./ShipmentRow";
 
 const FILTERS: { value: string; label: string }[] = [
@@ -28,7 +29,8 @@ type Action = { kind: "pay" | "label"; id: string } | null;
 const actionButton =
   "inline-flex h-10 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-sm font-medium transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800";
 
-export function ShipmentsList() {
+/** `sistemaEnabled`: labels of sales of the management system are recorded there (tracking, posting, cancellation). */
+export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boolean }) {
   const hydrated = useHydrated();
   const [pending, setPending] = useState<PendingPayment | null>(() =>
     typeof window === "undefined" ? null : loadPendingPayment(),
@@ -150,7 +152,7 @@ export function ShipmentsList() {
                     onPaid={() => setAction({ kind: "label", id: item.id })}
                   />
                 ) : action?.kind === "label" && action.id === item.id ? (
-                  <LabelPanel orders={[item.id]} />
+                  <LabelPanel orders={[item.id]} saleNumber={sistemaEnabled ? (item.saleNumber ?? undefined) : undefined} />
                 ) : (
                   <div className="flex gap-2">
                     <button type="button" className={actionButton} onClick={() => setAction({ kind: "pay", id: item.id })}>
@@ -213,7 +215,7 @@ export function ShipmentsList() {
             {list.items.map((item) => (
               <ShipmentRow key={item.id} shipment={item}>
                 {action?.kind === "label" && action.id === item.id ? (
-                  <LabelPanel orders={[item.id]} />
+                  <LabelPanel orders={[item.id]} saleNumber={sistemaEnabled ? (item.saleNumber ?? undefined) : undefined} />
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {item.generated && item.status !== "canceled" ? (
@@ -242,6 +244,17 @@ export function ShipmentsList() {
                   <p className="text-xs text-green-700 dark:text-green-400">
                     Cancelamento pedido. O valor volta para a carteira em até 12 horas.
                   </p>
+                )}
+                {sistemaEnabled && item.saleNumber !== null && action?.id !== item.id && (
+                  <SaleRegistration
+                    // A new key after cancelling: the cancellation is a new record, sent at once.
+                    key={cancelled.has(item.id) ? "cancelada" : "envio"}
+                    order={item.id}
+                    sale={item.saleNumber}
+                    status={item.status}
+                    tracking={item.tracking}
+                    canceled={cancelled.has(item.id)}
+                  />
                 )}
               </ShipmentRow>
             ))}

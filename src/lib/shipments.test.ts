@@ -17,6 +17,7 @@ import {
   listShipments,
   pixStatus,
   removeFromCart,
+  saleLabelRecord,
   walletBalance,
 } from "./shipments";
 
@@ -93,6 +94,14 @@ describe("addToCart", () => {
     await addToCart({ ...contract, quote: single, vibeOrder: 22773 });
     const sent = calls[0].body as { options: { tags: { tag: string }[] } };
     expect(sent.options.tags.map((t) => t.tag)).toEqual([APP_TAG, "Vibe 22773"]);
+  });
+
+  test("a sale of the management system is tagged with its number, so the Envios screen finds it", async () => {
+    const { calls } = fakeMelhorEnvio([{ method: "POST", path: /\/cart$/, reply: () => jsonResponse(201, cartPac) }]);
+    const single = { ...contract.quote, volumes: [{ ...contract.quote.volumes[0], quantity: 1 }] };
+    await addToCart({ ...contract, quote: single, saleNumber: 1001 });
+    const sent = calls[0].body as { options: { tags: { tag: string }[] } };
+    expect(sent.options.tags.map((t) => t.tag)).toEqual([APP_TAG, "Venda 1001"]);
   });
 
   test("when the second item fails, the first is removed and the API reason is reported", async () => {
@@ -540,7 +549,7 @@ describe("shipment listings", () => {
             current_page: 2,
             last_page: 3,
             total: 25,
-            data: [{ ...list.data[0], tags: [{ tag: APP_TAG, url: null }] }],
+            data: [{ ...list.data[0], tags: [{ tag: APP_TAG, url: null }, { tag: "Venda 1001", url: null }] }],
           }),
       },
     ]);
@@ -561,6 +570,7 @@ describe("shipment listings", () => {
       paid: true,
       generated: false,
       fromApp: true,
+      saleNumber: 1001,
     });
   });
 
@@ -588,6 +598,57 @@ describe("shipment listings", () => {
     const items = await listCart();
     expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({ status: "pending", paid: false, price: 68.83, service: "Correios · PAC" });
+  });
+});
+
+describe("saleLabelRecord", () => {
+  const ID = "a2db3844-f23e-4367-b6cf-02fb76413df5";
+  const order = (extra: Record<string, unknown>) => ({
+    ...fixture<Record<string, unknown>>("order-generated"),
+    id: ID,
+    price: 68.83,
+    service: { name: "PAC", company: { name: "Correios" } },
+    tags: [{ tag: APP_TAG }, { tag: "Venda 1001" }],
+    ...extra,
+  });
+  const stubOrder = (extra: Record<string, unknown>) =>
+    fakeMelhorEnvio([{ method: "GET", path: /\/orders\//, reply: () => jsonResponse(200, order(extra)) }]);
+
+  test("reads the label from Melhor Envio: sale from the tag, carrier, price, tracking and link", async () => {
+    stubOrder({ status: "generated", tracking: "AB123456789BR" });
+    expect(await saleLabelRecord(ID)).toEqual({
+      sale: 1001,
+      record: {
+        melhorEnvioId: ID,
+        transportadora: "Correios",
+        servico: "PAC",
+        valorPagoCentavos: 6883,
+        rastreio: "AB123456789BR",
+        linkRastreio: "https://melhorrastreio.com.br/rastreio/AB123456789BR",
+        situacao: "gerada",
+      },
+    });
+  });
+
+  test("posted and delivered are recorded as posted", async () => {
+    stubOrder({ status: "delivered", tracking: "AB123456789BR" });
+    expect((await saleLabelRecord(ID)).record.situacao).toBe("postada");
+  });
+
+  test("a cancellation the app just requested goes as cancelled, whatever Melhor Envio still shows", async () => {
+    stubOrder({ status: "generated", tracking: null });
+    const { record } = await saleLabelRecord(ID, true);
+    expect(record).toMatchObject({ situacao: "cancelada", rastreio: null, linkRastreio: null });
+  });
+
+  test("a label not generated yet is not recorded", async () => {
+    stubOrder({ status: "released" });
+    await expect(saleLabelRecord(ID)).rejects.toMatchObject({ status: 409 });
+  });
+
+  test("an order without the sale tag is refused", async () => {
+    stubOrder({ status: "generated", tags: [{ tag: APP_TAG }, { tag: "Vibe 22773" }] });
+    await expect(saleLabelRecord(ID)).rejects.toMatchObject({ status: 422 });
   });
 });
 

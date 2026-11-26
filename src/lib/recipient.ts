@@ -57,6 +57,8 @@ export const contractRequestSchema = z.object({
   agencyId: z.number().int().positive().optional(),
   /** Vibe order the shipment came from; becomes a tag in the Melhor Envio panel. */
   vibeOrder: z.number().int().positive().max(999_999_999).optional(),
+  /** Sale of the management system; becomes the "Venda N" tag the Envios screen reads. */
+  saleNumber: z.number().int().positive().max(999_999_999).optional(),
 });
 
 export type ContractRequest = z.output<typeof contractRequestSchema>;

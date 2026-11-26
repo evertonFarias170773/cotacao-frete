@@ -7,8 +7,10 @@ import type { QuoteRequest } from "@/lib/schemas";
 import type { QuoteOption } from "@/lib/types";
 import { LabelPanel } from "../payment/LabelPanel";
 import { PaymentPanel } from "../payment/PaymentPanel";
+import { isValidNfeKey } from "@/lib/nfe";
 import { compareNfeWithQuote } from "@/lib/nfeChecks";
 import { recipientFromNfe, type RecipientInput } from "@/lib/recipient";
+import type { SistemaSale } from "@/lib/sistema";
 import { compareNfeWithVibe, type LoadedNfe, type VibeSelection } from "@/lib/vibe";
 import type { AgencyChoice } from "./AgencyPicker";
 import { DocumentStep, type DocumentResult } from "./DocumentStep";
@@ -33,6 +35,8 @@ type Props = {
   quote: QuoteRequest;
   /** Vibe order on the quote screen, with its invoice if one was attached there. */
   vibe?: VibeSelection | null;
+  /** Sale of the management system on the quote screen, with its NF-e. */
+  sale?: SistemaSale | null;
   /** Closes the contract and redoes the quote with an invoice whose CEP differs. */
   onRequoteWithInvoice?: (invoice: LoadedNfe) => void;
   onClose: () => void;
@@ -57,10 +61,42 @@ function initialDraft(vibe: VibeSelection | null, destinationCep: string, declar
   return { source: "xml", recipient: vibe?.order.recipient ?? EMPTY_RECIPIENT, content: { kind: "invoice", key: "" } };
 }
 
-export function ContractDialog({ option, quote, vibe = null, onRequoteWithInvoice, onClose }: Props) {
+/** What the XML leaves empty (phone, often) comes from the sale. */
+function withSaleData(fromXml: RecipientInput, fromSale: RecipientInput): RecipientInput {
+  const merged = { ...fromXml };
+  for (const field of Object.keys(merged) as (keyof RecipientInput)[]) {
+    if (!merged[field]?.trim()) merged[field] = fromSale[field] ?? "";
+  }
+  return merged;
+}
+
+/**
+ * The sale's NF-e as if its XML had been imported, with the same checks. When the XML cannot go
+ * (missing, or a CEP other than the delivery's), the note goes by its key.
+ */
+function saleDraft(sale: SistemaSale, destinationCep: string, declaredValue: number): ContractDraft {
+  const invoice = sale.invoice;
+  const checks = invoice ? compareNfeWithQuote(invoice.nfe, { destinationCep, declaredValue }) : null;
+  if (invoice && checks && !checks.blocking) {
+    return {
+      source: "xml",
+      recipient: withSaleData(recipientFromNfe(invoice.nfe.recipient), sale.recipient),
+      content: { kind: "invoice", key: invoice.nfe.key, xml: invoice.xml },
+      nfe: { number: invoice.nfe.number, totalValue: invoice.nfe.totalValue, warnings: checks.warnings },
+    };
+  }
+  if (isValidNfeKey(sale.invoiceKey)) {
+    return { source: "key", recipient: sale.recipient, content: { kind: "invoice", key: sale.invoiceKey } };
+  }
+  return { source: "xml", recipient: sale.recipient, content: { kind: "invoice", key: "" } };
+}
+
+export function ContractDialog({ option, quote, vibe = null, sale = null, onRequoteWithInvoice, onClose }: Props) {
   const declaredValue = quote.volumes.reduce((total, volume) => total + volume.insurance * volume.quantity, 0);
   const [step, setStep] = useState<Step>("document");
-  const [draft, setDraft] = useState<ContractDraft>(() => initialDraft(vibe, quote.destinationCep, declaredValue));
+  const [draft, setDraft] = useState<ContractDraft>(() =>
+    sale ? saleDraft(sale, quote.destinationCep, declaredValue) : initialDraft(vibe, quote.destinationCep, declaredValue),
+  );
   // Changes whenever a new XML fills the recipient, so the form starts over with its data.
   const [recipientVersion, setRecipientVersion] = useState(0);
   const [cart, setCart] = useState<CartResult | null>(null);
@@ -129,6 +165,7 @@ export function ContractDialog({ option, quote, vibe = null, onRequoteWithInvoic
           content: next.content,
           agencyId: agency?.id,
           vibeOrder: vibe?.order.id,
+          saleNumber: sale?.number,
         },
       });
       setCart(result);
@@ -206,8 +243,10 @@ export function ContractDialog({ option, quote, vibe = null, onRequoteWithInvoic
             initialAgencyId={draft.agencyId}
             prefilledNote={
               draft.source === "xml" && draft.nfe
-                ? `Dados preenchidos pela NF-e nº ${draft.nfe.number}.`
-                : vibe
+                ? `Dados preenchidos pela NF-e nº ${draft.nfe.number}${sale ? ` da venda ${sale.number}` : ""}.`
+                : sale
+                  ? `Dados preenchidos pela venda ${sale.number} do sistema.`
+                  : vibe
                   ? `Dados preenchidos pelo pedido ${vibe.order.id} do Vibe.`
                   : undefined
             }
@@ -254,7 +293,7 @@ export function ContractDialog({ option, quote, vibe = null, onRequoteWithInvoic
         )}
         {step === "label" && cart && (
           <StepShell next={{ label: "Concluir", onClick: onClose }}>
-            <LabelPanel orders={cart.orders.map((order) => order.id)} />
+            <LabelPanel orders={cart.orders.map((order) => order.id)} saleNumber={sale?.number} />
           </StepShell>
         )}
       </div>

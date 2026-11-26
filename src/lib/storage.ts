@@ -123,3 +123,29 @@ export function clearPendingPayment(): void {
     // Storage may be blocked; nothing to clear then.
   }
 }
+
+const SALE_SYNC_KEY = "cotador:sistemaEnvios";
+const SALE_SYNC_MAX = 300;
+
+/** What the management system already accepted per Melhor Envio order ("situação|rastreio"). */
+function loadSaleSyncMap(): Record<string, string> {
+  const raw = read(SALE_SYNC_KEY);
+  if (!raw) return {};
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function loadSaleSync(order: string): string | null {
+  const value = loadSaleSyncMap()[order];
+  return typeof value === "string" ? value : null;
+}
+
+export function saveSaleSync(order: string, signature: string): void {
+  const entries = Object.entries(loadSaleSyncMap()).filter(([id]) => id !== order);
+  entries.push([order, signature]);
+  write(SALE_SYNC_KEY, JSON.stringify(Object.fromEntries(entries.slice(-SALE_SYNC_MAX))));
+}

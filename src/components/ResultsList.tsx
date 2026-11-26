@@ -1,7 +1,9 @@
 "use client";
 
 import { AlertTriangle, PackageSearch, RotateCw } from "lucide-react";
+import { formatCurrency } from "@/lib/format";
 import { pickBadges } from "@/lib/normalize";
+import { freightName, isChosenOption, type SaleFreight } from "@/lib/sistema";
 import type { QuoteOption, QuoteResult } from "@/lib/types";
 import { ResultItem } from "./ResultItem";
 
@@ -14,9 +16,11 @@ type Props = {
   onRetry: () => void;
   /** Present only while the list matches the form, so an outdated option can never be contracted. */
   onContract?: (option: QuoteOption) => void;
+  /** Freight chosen in the sale of the management system: highlighted, with both prices if it changed. */
+  chosen?: SaleFreight | null;
 };
 
-export function ResultsList({ status, result, error, onRetry, onContract }: Props) {
+export function ResultsList({ status, result, error, onRetry, onContract, chosen = null }: Props) {
   if (status === "idle") {
     return (
       <div className="card flex flex-col items-center gap-2 p-8 text-center text-zinc-500 dark:text-zinc-400">
@@ -65,9 +69,16 @@ export function ResultsList({ status, result, error, onRetry, onContract }: Prop
 
   if (!result) return null;
   const { cheapestId, fastestId } = pickBadges(result.available);
+  const chosenId = chosen ? result.available.find((option) => isChosenOption(option, chosen))?.id : undefined;
 
   return (
     <div className="space-y-4">
+      {chosen && chosenId === undefined && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+          O frete escolhido na venda ({freightName(chosen)}
+          {chosen.price !== null ? `, ${formatCurrency(chosen.price)}` : ""}) não está entre as opções desta cotação.
+        </p>
+      )}
       {result.available.length === 0 ? (
         <div className="card p-6 text-center text-sm text-zinc-600 dark:text-zinc-400">
           Nenhuma transportadora atende esse trecho com esses volumes.
@@ -80,7 +91,8 @@ export function ResultsList({ status, result, error, onRetry, onContract }: Prop
               onContract={onContract ? () => onContract(option) : undefined}
               option={option}
               badge={option.id === cheapestId ? "cheapest" : option.id === fastestId ? "fastest" : undefined}
-              highlight={option.id === cheapestId}
+              highlight={chosenId === undefined ? option.id === cheapestId : option.id === chosenId}
+              chosen={chosen && option.id === chosenId ? chosen : undefined}
             />
           ))}
         </ul>

@@ -9,6 +9,7 @@ import { meRequest } from "./melhorEnvio";
 import { normalizeDocument } from "./documents";
 import { emitterDocumentFromKey } from "./nfe";
 import { contractBlockReason, toRecipientParty, type ContractRequest } from "./recipient";
+import { labelRecord, saleNumberFromTags, saleTag, situationFor, type LabelRecord } from "./sistema";
 import { pixTopUpFor } from "./wallet";
 
 /** Tag on every order the app creates, so the shipments screen can tell them apart. */
@@ -72,7 +73,10 @@ export async function addToCart(contract: ContractRequest): Promise<CartResult> 
       content: contract.content,
       agencyId: contract.agencyId,
       tag: APP_TAG,
-      extraTags: contract.vibeOrder ? [`Vibe ${contract.vibeOrder}`] : [],
+      extraTags: [
+        ...(contract.vibeOrder ? [`Vibe ${contract.vibeOrder}`] : []),
+        ...(contract.saleNumber ? [saleTag(contract.saleNumber)] : []),
+      ],
     });
   } catch (error) {
     if (error instanceof CartBuildError) throw new QuoteError(422, error.message);
@@ -160,6 +164,10 @@ const orderSchema = z.looseObject({
   tracking: z.string().nullish(),
   self_tracking: z.string().nullish(),
   generated_at: z.string().nullish(),
+  tags: z.array(z.looseObject({ tag: z.string().nullish() })).nullish(),
+  service: z
+    .looseObject({ name: z.string().nullish(), company: z.looseObject({ name: z.string().nullish() }).nullish() })
+    .nullish(),
 });
 
 const toCents = (value: number) => Math.round(value * 100);
@@ -351,6 +359,30 @@ export async function labelsStatus(ids: string[]): Promise<LabelStatus[]> {
   }));
 }
 
+/**
+ * What the system records about one order of a sale, read from Melhor Envio itself (never from the
+ * browser). The sale comes from the order's tag; `canceled` is set right after a cancellation the
+ * app requested, because Melhor Envio takes a while to show it.
+ */
+export async function saleLabelRecord(id: string, canceled = false): Promise<{ sale: number; record: LabelRecord }> {
+  const order = await getOrder(id);
+  const sale = saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag));
+  if (!sale) throw new QuoteError(422, "Este envio não é de uma venda do sistema.");
+  const situation = canceled ? "cancelada" : situationFor(order.status ?? "");
+  if (!situation) throw new QuoteError(409, "A etiqueta deste envio ainda não foi gerada.");
+  return {
+    sale,
+    record: labelRecord({
+      id: order.id,
+      carrier: order.service?.company?.name ?? "",
+      service: order.service?.name ?? "",
+      price: order.price ?? null,
+      tracking: order.tracking ?? order.self_tracking ?? null,
+      situation,
+    }),
+  };
+}
+
 export type LabelFile = { bytes: ArrayBuffer; contentType: string };
 
 /** The file endpoint answers the storage URL as a bare JSON string or wrapped in an object. */
@@ -411,6 +443,8 @@ export type ShipmentSummary = {
   generated: boolean;
   /** Created by this app (tagged), as opposed to the Melhor Envio panel. */
   fromApp: boolean;
+  /** Sale of the management system this order belongs to (tag "Venda N"). */
+  saleNumber: number | null;
 };
 
 const listedOrderSchema = z.looseObject({
@@ -452,6 +486,7 @@ function toSummary(order: z.output<typeof listedOrderSchema>): ShipmentSummary {
     paid: Boolean(order.paid_at),
     generated: Boolean(order.generated_at) || GENERATED_STATUSES.has(status),
     fromApp: Boolean(order.tags?.some((tag) => tag.tag === APP_TAG)),
+    saleNumber: saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag)),
   };
 }
 

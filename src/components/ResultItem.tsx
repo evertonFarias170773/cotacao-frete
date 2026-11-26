@@ -3,16 +3,19 @@
 import { ChevronDown, ShoppingCart } from "lucide-react";
 import { useState } from "react";
 import { formatCurrency, formatDeliveryRange, formatKg } from "@/lib/format";
+import { priceDiffers, type SaleFreight } from "@/lib/sistema";
 import type { QuoteOption } from "@/lib/types";
 
 type Props = {
   option: QuoteOption;
   badge?: "cheapest" | "fastest";
   highlight?: boolean;
+  /** Present when this is the freight chosen in the sale of the management system. */
+  chosen?: SaleFreight;
   onContract?: () => void;
 };
 
-export function ResultItem({ option, badge, highlight, onContract }: Props) {
+export function ResultItem({ option, badge, highlight, chosen, onContract }: Props) {
   const [open, setOpen] = useState(false);
   const detailsId = `result-${option.id}-details`;
   const originalPrice = option.originalPrice;
@@ -33,11 +36,17 @@ export function ResultItem({ option, badge, highlight, onContract }: Props) {
             <span className="font-semibold">{option.service}</span>
             {badge === "cheapest" && <Badge tone="accent">Mais barato</Badge>}
             {badge === "fastest" && <Badge tone="green">Mais rápido</Badge>}
+            {chosen && <Badge tone="sale">Escolhido na venda</Badge>}
           </div>
           <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">
             {option.company ? `${option.company} · ` : ""}
             {formatDeliveryRange(option.deliveryMin, option.deliveryMax)}
           </p>
+          {chosen && chosen.price !== null && priceDiffers(chosen, option) && (
+            <p className="text-sm font-medium text-amber-800 dark:text-amber-200">
+              Preço mudou: {formatCurrency(chosen.price)} na venda, {formatCurrency(option.price)} agora
+            </p>
+          )}
         </div>
         <div className="shrink-0 text-right">
           <p className="text-lg font-bold tabular-nums">{formatCurrency(option.price)}</p>
@@ -132,11 +141,14 @@ function Logo({ option }: { option: QuoteOption }) {
   );
 }
 
-function Badge({ tone, children }: { tone: "accent" | "green"; children: React.ReactNode }) {
-  const toneClass =
-    tone === "accent"
-      ? "bg-accent text-white"
-      : "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-200";
+const BADGE_TONES = {
+  accent: "bg-accent text-white",
+  green: "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-200",
+  sale: "bg-violet-100 text-violet-900 dark:bg-violet-900/50 dark:text-violet-100",
+};
+
+function Badge({ tone, children }: { tone: keyof typeof BADGE_TONES; children: React.ReactNode }) {
+  const toneClass = BADGE_TONES[tone];
   return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${toneClass}`}>{children}</span>;
 }
 

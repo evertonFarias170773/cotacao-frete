@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AppHeader } from "@/components/AppHeader";
 import { ShipmentsList } from "@/components/shipments/ShipmentsList";
+import { sistemaConfigured } from "@/lib/sistemaClient";
 
 export const metadata: Metadata = { title: "Envios · Cotador de Fretes" };
 
@@ -14,7 +15,7 @@ export default function ShipmentsPage() {
           Envios da conta do Melhor Envio: pague o que ficou pendente, gere e imprima etiquetas.
         </p>
       </div>
-      <ShipmentsList />
+      <ShipmentsList sistemaEnabled={sistemaConfigured()} />
     </main>
   );
 }

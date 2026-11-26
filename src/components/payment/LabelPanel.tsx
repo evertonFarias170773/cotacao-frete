@@ -3,6 +3,7 @@
 import { CheckCircle2, Loader2, Printer, RotateCw, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { callApi } from "@/lib/apiClient";
+import { SaleRegistration } from "../sistema/SaleRegistration";
 
 type GenerateResult = { id: string; ok: boolean; message: string };
 type LabelStatus = { id: string; status: string; generated: boolean; tracking: string | null };
@@ -14,7 +15,8 @@ const GIVE_UP_MS = 2 * 60 * 1000;
  * Sends paid orders for label generation once, then follows each label until it is ready.
  * One label per order: carriers such as Correios take one volume per label.
  */
-export function LabelPanel({ orders }: { orders: string[] }) {
+/** `saleNumber`: sale of the management system; each label is recorded there once it exists. */
+export function LabelPanel({ orders, saleNumber }: { orders: string[]; saleNumber?: number }) {
   const [results, setResults] = useState<Record<string, GenerateResult>>({});
   const [labels, setLabels] = useState<Record<string, LabelStatus>>({});
   const [error, setError] = useState<string | null>(null);
@@ -103,6 +105,9 @@ export function LabelPanel({ orders }: { orders: string[] }) {
                     <Printer className="h-4 w-4" aria-hidden />
                     Imprimir etiqueta
                   </a>
+                  {saleNumber !== undefined && (
+                    <SaleRegistration order={id} sale={saleNumber} status={label.status} tracking={label.tracking} />
+                  )}
                 </>
               ) : result && !result.ok ? (
                 <>

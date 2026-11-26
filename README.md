@@ -25,6 +25,8 @@ Variáveis de ambiente (lidas **só no servidor**, nunca chegam ao navegador):
 | `SENDERS_JSON` | Dados completos do remetente de cada origem, em JSON de uma linha. Fica fora do código porque o repositório é público. Formato em `.env.example`. |
 | `VIBE_API_URL` | Endereço completo da API de pedidos do Vibe, até `/pedidos`, sem barra no fim. Opcional. |
 | `VIBE_API_KEY` | Chave de acesso à API do Vibe. Sem ela e sem a URL, o quadro "Pedido do Vibe" não aparece. |
+| `SISTEMA_API_URL` | Endereço da porta de frete do sistema da loja, até `/frete`, sem barra no fim. `mock` usa vendas fictícias (só fora da produção da Vercel). Opcional. |
+| `SISTEMA_API_KEY` | Mesma chave que o site tem em `SISTEMA_FRETE_KEY`. Sem ela e sem a URL, o quadro "Venda do sistema" não aparece. |
 
 O token precisa dos escopos de carrinho, compra, geração, impressão, cancelamento, saldo e envios, e não só `shipping-calculate`. A lista está no plano em `docs/superpowers/plans/`.
 
@@ -111,6 +113,19 @@ MELHOR_ENVIO_ENV=sandbox npm run dev
 No sandbox, a geração de etiqueta aceita o pedido ("Envio encaminhado para geração"), mas nunca conclui. Em 28/09/2026, nenhum pedido do sandbox foi gerado em mais de 3 horas, com remetente CNPJ ou CPF. O app mostra uma faixa roxa de "Ambiente de testes" enquanto roda no sandbox. Imprimir etiqueta só é possível em produção.
 
 O script `node scripts/spike-sandbox.mjs` percorre o fluxo inteiro da API no sandbox e regrava as respostas usadas como fixtures nos testes.
+
+## Venda do sistema
+
+O botão "Gerar etiqueta" de uma venda no `/sistema` do site abre o app em `/?venda=<número>`, com a venda já carregada (se for preciso entrar com a senha, o número volta depois do login). O número também pode ser digitado no quadro "Venda do sistema".
+
+- **O que vem da venda:** destinatário e endereço de entrega, a NF-e (número, chave, valor e XML), as caixas e o frete escolhido na venda. Contrato em `docs/LOJA-CONTRATO.md` do site, seção "Sistema ↔ Frete".
+- **Origem:** Porto Alegre por padrão, e pode ser trocada na tela. O CEP de destino é o da entrega e fica travado.
+- **Caixas:** montadas pelo peso bruto da nota, como no Vibe (base do Triband, altura pelo peso). O valor declarado é o valor da nota, dividido pelo peso das caixas.
+- **Nota:** o XML entra como se tivesse sido importado, com as mesmas checagens (CEP, valor, protocolo de autorização e CNPJ do emitente). Sem XML, ou com CEP diferente do da entrega, a nota vai só pela chave.
+- **Cotação:** sai sozinha. O frete escolhido na venda aparece marcado; se o preço mudou, a tela mostra os dois valores.
+- **Etiqueta já registrada:** o quadro avisa, e contratar outra pede confirmação.
+- **Volta para o sistema:** com a etiqueta gerada, o app registra na venda o id do envio, a transportadora, o serviço, o valor pago, o rastreio (com link) e a situação (gerada, postada ou cancelada). A tela Envios repete o registro quando o rastreio aparece, quando o envio é postado e quando a etiqueta é cancelada. Os dados saem do próprio Melhor Envio, pela marcação `Venda <número>` do envio. Se o sistema não responder, a etiqueta continua valendo e a tela mostra "Não registrado no sistema", com "Tentar de novo".
+- **Testes locais sem o site:** `SISTEMA_API_URL=mock` responde a venda 1001 (com a NF-e fictícia de `src/lib/__fixtures__`) e as recusas do contrato nas vendas 1002 (sem nota), 1003 (não aprovada) e 1004 (FOB ou retirada).
 
 ## Como funciona
 

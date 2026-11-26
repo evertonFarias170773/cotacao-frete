@@ -37,6 +37,7 @@ import {
   type VibeOrder,
   type VibeSelection,
 } from "@/lib/vibe";
+import { activeLabels, freightName, type SistemaSale } from "@/lib/sistema";
 import { AppHeader } from "./AppHeader";
 import { ContractDialog } from "./contract/ContractDialog";
 import { PendingPaymentBanner } from "./payment/PendingPaymentBanner";
@@ -49,6 +50,7 @@ import { ResultsList, type QuoteStatus } from "./ResultsList";
 import { VolumeCard } from "./VolumeCard";
 import { VolumesSummary } from "./VolumesSummary";
 import { VibeOrderPanel } from "./vibe/VibeOrderPanel";
+import { SalePanel } from "./sistema/SalePanel";
 
 const RESULTS_ID = "resultados";
 /** Espera o usuário parar de digitar antes de refazer a cotação sozinho. */
@@ -83,7 +85,14 @@ function revealResults() {
   }
 }
 
-export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
+type CotadorProps = {
+  vibeEnabled?: boolean;
+  sistemaEnabled?: boolean;
+  /** ?venda= of the link from the management system. */
+  initialSale?: string;
+};
+
+export function Cotador({ vibeEnabled = false, sistemaEnabled = false, initialSale }: CotadorProps) {
   const form = useForm<QuoteFormInput, unknown, QuoteFormOutput>({
     resolver: zodResolver(quoteFormSchema),
     mode: "onChange",
@@ -117,8 +126,10 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
   const [contracting, setContracting] = useState<QuoteOption | null>(null);
   // The Vibe order on screen (and its invoice). While set, origin and CEP come from it.
   const [vibe, setVibe] = useState<VibeSelection | null>(null);
-  // Read inside submit, which may run in the same tick the order was loaded.
-  const vibeActive = useRef(false);
+  // The sale of the management system on screen. The CEP comes from it; the origin may be changed.
+  const [sale, setSale] = useState<SistemaSale | null>(null);
+  // A Vibe order or a sale is on screen. Read inside submit, which may run in the same tick it was loaded.
+  const externalActive = useRef(false);
   const [failure, setFailure] = useState<{
     signature: string;
     message: string;
@@ -176,9 +187,9 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
 
   /** Single entry point for every quote, so only one request runs at a time. */
   function startQuote({ reveal = true } = {}) {
-    // A Vibe order always leaves from Porto Alegre; that must not become the remembered origin.
+    // The origin of a Vibe order or a sale must not become the remembered origin.
     const origin = getValues("originId");
-    if (origin && !vibeActive.current) saveLastOrigin(origin);
+    if (origin && !externalActive.current) saveLastOrigin(origin);
     setInFlight(true);
     void submit().then(() => {
       // An automatic recalculation must not yank the user away from the field being edited.
@@ -202,15 +213,17 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
     return () => clearTimeout(timer);
   }, [recalculating, signature]);
 
-  function leaveVibe() {
-    const wasActive = vibeActive.current;
-    vibeActive.current = false;
+  function leaveExternal() {
+    const wasActive = externalActive.current;
+    externalActive.current = false;
     setVibe(null);
+    setSale(null);
     return wasActive;
   }
 
   function loadVibeOrder(order: VibeOrder) {
-    vibeActive.current = true;
+    externalActive.current = true;
+    setSale(null);
     setVibe({ order, invoice: null });
     reset({
       originId: VIBE_ORIGIN,
@@ -219,6 +232,33 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
       options: getValues("options"),
     });
     startQuote();
+  }
+
+  /** The sale fills origin, CEP and boxes; without weights the volumes are typed and nothing is quoted yet. */
+  function loadSale(loaded: SistemaSale) {
+    externalActive.current = true;
+    setVibe(null);
+    setSale(loaded);
+    reset({
+      originId: loaded.origin,
+      destinationCep: formatCep(loaded.postalCode),
+      volumes: loaded.boxes.length > 0 ? loaded.boxes.map(toVolumeInput) : [emptyVolume()],
+      options: getValues("options"),
+    });
+    setQuote(null);
+    setFailure(null);
+    if (loaded.boxes.length > 0) startQuote();
+  }
+
+  /** A sale that already has a label asks before a second one is contracted. */
+  function contract(option: QuoteOption) {
+    const existing = sale ? activeLabels(sale) : [];
+    if (sale && existing.length > 0) {
+      const list = existing.map((label) => freightName(label)).join(", ");
+      const question = `A venda ${sale.number} já tem etiqueta (${list}). Contratar mais uma etiqueta, com novo pagamento?`;
+      if (!window.confirm(question)) return;
+    }
+    setContracting(option);
   }
 
   /** The invoice wins: its CEP replaces the order's, and the quote recalculates by itself. */
@@ -231,7 +271,7 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
   }
 
   function newQuote() {
-    const lastOrigin = leaveVibe() ? loadLastOrigin() : null;
+    const lastOrigin = leaveExternal() ? loadLastOrigin() : null;
     reset({
       originId: lastOrigin ?? getValues("originId"),
       destinationCep: "",
@@ -243,7 +283,7 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
   }
 
   function repeat(entry: HistoryEntry) {
-    leaveVibe();
+    leaveExternal();
     reset({
       originId: entry.originId,
       destinationCep: formatCep(entry.destinationCep),
@@ -297,6 +337,10 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
             </div>
           </header>
 
+          {sistemaEnabled && (
+            <SalePanel sale={sale} initialNumber={initialSale} disabled={loading} onLoad={loadSale} onClear={newQuote} />
+          )}
+
           {vibeEnabled && (
             <VibeOrderPanel
               selection={vibe}
@@ -314,7 +358,7 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
 
           <section>
             <SectionTitle step={2}>Para onde vai?</SectionTitle>
-            <DestinationInput readOnly={vibe !== null} />
+            <DestinationInput readOnly={vibe !== null || sale !== null} />
           </section>
 
           <section>
@@ -419,7 +463,8 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
             result={result}
             error={error}
             onRetry={() => startQuote()}
-            onContract={status === "success" ? setContracting : undefined}
+            onContract={status === "success" ? contract : undefined}
+            chosen={sale?.chosen ?? null}
           />
         </aside>
       </main>
@@ -428,6 +473,7 @@ export function Cotador({ vibeEnabled = false }: { vibeEnabled?: boolean }) {
           option={contracting}
           quote={quote.request}
           vibe={vibe}
+          sale={sale}
           onRequoteWithInvoice={(invoice) => {
             setContracting(null);
             attachVibeInvoice(invoice);

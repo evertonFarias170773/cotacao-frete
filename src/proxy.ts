@@ -18,7 +18,8 @@ export async function proxy(request: NextRequest) {
   const login = request.nextUrl.clone();
   login.pathname = "/entrar";
   login.search = "";
-  if (pathname !== "/") login.searchParams.set("para", pathname + search);
+  // "/?venda=123" (link from the management system) must come back with its query after logging in.
+  if (pathname !== "/" || search) login.searchParams.set("para", pathname + search);
   return NextResponse.redirect(login);
 }
 
