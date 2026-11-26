@@ -14,6 +14,8 @@ type Props = {
   tracking: string | null;
   /** The app has just cancelled this label. */
   canceled?: boolean;
+  /** The order has no "Venda N" tag: it was linked to the sale on screen (its NF-e is checked). */
+  linked?: boolean;
 };
 
 type Attempt = { signature: string; state: "sending" | "done" | "failed"; error: string | null };
@@ -27,7 +29,7 @@ const accepted = (stored: string | null, expected: string) =>
  * new (generated, tracking, posted, cancelled). A failure never touches the label: it only offers
  * to try again.
  */
-export function SaleRegistration({ order, sale, status, tracking, canceled = false }: Props) {
+export function SaleRegistration({ order, sale, status, tracking, canceled = false, linked = false }: Props) {
   const expected = expectedSignature(canceled ? "canceled" : status, tracking);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const sentFor = useRef<string | null>(null);
@@ -38,7 +40,7 @@ export function SaleRegistration({ order, sale, status, tracking, canceled = fal
     try {
       const result = await callApi<{ signature: string }>("/api/sistema/envios", {
         method: "POST",
-        body: { order, ...(canceled ? { canceled: true } : {}) },
+        body: { order, ...(canceled ? { canceled: true } : {}), ...(linked ? { sale } : {}) },
       });
       saveSaleSync(order, result.signature);
       setAttempt({ signature, state: "done", error: null });

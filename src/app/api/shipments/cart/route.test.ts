@@ -41,6 +41,24 @@ afterEach(() => {
 });
 
 describe("POST /api/shipments/cart", () => {
+  test("an NF-e already in an active shipment answers 409 with that shipment", async () => {
+    const KEY = "43260946867029000176550010000123451123456780";
+    const list = fixture<{ data: Record<string, unknown>[] }>("orders-list");
+    fakeMelhorEnvio([
+      { method: "POST", path: /\/cart$/, reply: () => jsonResponse(422, { message: "Esta chave de NF-e já está vinculada a outro envio ativo" }) },
+      {
+        method: "GET",
+        path: /\/orders\?page=/,
+        reply: () => jsonResponse(200, { current_page: 1, last_page: 1, data: [{ ...list.data[0], status: "generated", invoice: { key: KEY } }] }),
+      },
+    ]);
+    const response = await POST(await authedRequest(URL, jsonBody({ ...contract, content: { kind: "invoice", key: KEY } })));
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error: string; existing: { id: string; status: string } };
+    expect(body.error).toMatch(/vinculada a outro envio/);
+    expect(body.existing).toMatchObject({ id: list.data[0].id, status: "generated" });
+  });
+
   test("refuses requests without a session and never calls the API", async () => {
     const { calls } = fakeMelhorEnvio([]);
     const response = await POST(new Request(URL, jsonBody(contract)));

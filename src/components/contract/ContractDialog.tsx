@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { callApi } from "@/lib/apiClient";
+import { ApiError, callApi } from "@/lib/apiClient";
 import type { QuoteRequest } from "@/lib/schemas";
 import type { QuoteOption } from "@/lib/types";
 import { LabelPanel } from "../payment/LabelPanel";
@@ -17,6 +17,8 @@ import { DocumentStep, type DocumentResult } from "./DocumentStep";
 import { RecipientStep } from "./RecipientStep";
 import { ReviewStep } from "./ReviewStep";
 import { StepShell } from "./StepShell";
+import { ExistingShipment } from "../sistema/ExistingShipment";
+import type { ShipmentSummary } from "../shipments/ShipmentRow";
 import { EMPTY_RECIPIENT, type CartResult, type ContractDraft } from "./types";
 
 type Step = "document" | "recipient" | "review" | "payment" | "label";
@@ -100,6 +102,8 @@ export function ContractDialog({ option, quote, vibe = null, sale = null, onRequ
   // Changes whenever a new XML fills the recipient, so the form starts over with its data.
   const [recipientVersion, setRecipientVersion] = useState(0);
   const [cart, setCart] = useState<CartResult | null>(null);
+  // The NF-e is already in an active shipment: shown instead of contracting again.
+  const [existing, setExisting] = useState<ShipmentSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Once paid, or once a PIX exists for them, the orders must stay: the money is on its way.
@@ -171,7 +175,9 @@ export function ContractDialog({ option, quote, vibe = null, sale = null, onRequ
       setCart(result);
       setStep("review");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível montar o envio.");
+      const found = err instanceof ApiError && err.status === 409 ? (err.body?.existing as ShipmentSummary | undefined) : undefined;
+      if (found?.id) setExisting(found);
+      else setError(err instanceof Error ? err.message : "Não foi possível montar o envio.");
     } finally {
       setBusy(false);
     }
@@ -214,7 +220,12 @@ export function ContractDialog({ option, quote, vibe = null, sale = null, onRequ
           </button>
         </header>
 
-        {step === "document" && (
+        {existing && (
+          <StepShell back={{ label: "Fechar", onClick: close }}>
+            <ExistingShipment existing={existing} sale={sale?.number} />
+          </StepShell>
+        )}
+        {!existing && step === "document" && (
           <DocumentStep
             destinationCep={quote.destinationCep}
             companyId={option.companyId}
@@ -233,7 +244,7 @@ export function ContractDialog({ option, quote, vibe = null, sale = null, onRequ
             onNext={documentChosen}
           />
         )}
-        {step === "recipient" && (
+        {!existing && step === "recipient" && (
           <RecipientStep
             key={recipientVersion}
             destinationCep={quote.destinationCep}

@@ -3,12 +3,14 @@ import { requireSession } from "@/lib/requireSession";
 import { errorResponse, parseBody } from "@/lib/routeHelpers";
 import { saleLabelRecord } from "@/lib/shipments";
 import { recordSignature } from "@/lib/sistema";
-import { recordLabel } from "@/lib/sistemaClient";
+import { fetchSale, recordLabel } from "@/lib/sistemaClient";
 
 const bodySchema = z.object({
   order: z.uuid({ error: "Identificador de envio inválido." }),
   /** Sent right after the app cancelled the label; Melhor Envio takes a while to show it. */
   canceled: z.boolean().optional(),
+  /** Sale of an order made outside the integration (no "Venda N" tag); its NF-e key must match. */
+  sale: z.number().int().positive().max(999_999_999).optional(),
 });
 
 /**
@@ -23,7 +25,8 @@ export async function POST(request: Request) {
   if ("response" in body) return body.response;
 
   try {
-    const { sale, record } = await saleLabelRecord(body.data.order, body.data.canceled === true);
+    const linked = body.data.sale ? { sale: body.data.sale, invoiceKey: (await fetchSale(body.data.sale)).invoiceKey } : undefined;
+    const { sale, record } = await saleLabelRecord(body.data.order, body.data.canceled === true, linked);
     await recordLabel(sale, record);
     return Response.json(
       { sale, situation: record.situacao, tracking: record.rastreio, signature: recordSignature(record) },

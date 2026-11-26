@@ -1,7 +1,7 @@
 import { contractRequestSchema } from "@/lib/recipient";
 import { requireSession } from "@/lib/requireSession";
 import { errorResponse, orderIdsSchema, parseBody } from "@/lib/routeHelpers";
-import { addToCart, removeFromCart } from "@/lib/shipments";
+import { ExistingShipmentError, addToCart, removeFromCart } from "@/lib/shipments";
 
 /** Puts an accepted quote in the Melhor Envio cart and returns the confirmed price. */
 export async function POST(request: Request) {
@@ -14,6 +14,10 @@ export async function POST(request: Request) {
   try {
     return Response.json(await addToCart(body.data), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    // The NF-e is already in an active shipment: the screen shows it instead of contracting again.
+    if (error instanceof ExistingShipmentError) {
+      return Response.json({ error: error.message, existing: error.existing }, { status: 409 });
+    }
     return errorResponse(error, "api/shipments/cart");
   }
 }

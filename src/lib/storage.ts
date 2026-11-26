@@ -149,3 +149,31 @@ export function saveSaleSync(order: string, signature: string): void {
   entries.push([order, signature]);
   write(SALE_SYNC_KEY, JSON.stringify(Object.fromEntries(entries.slice(-SALE_SYNC_MAX))));
 }
+
+const SALE_LINK_KEY = "cotador:sistemaVinculos";
+
+/**
+ * Orders made outside the integration (no "Venda N" tag) that the user registered in a sale, so
+ * the Envios screen keeps sending their tracking to that sale.
+ */
+function loadSaleLinks(): Record<string, number> {
+  const raw = read(SALE_LINK_KEY);
+  if (!raw) return {};
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function loadSaleLink(order: string): number | null {
+  const value = loadSaleLinks()[order];
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+export function saveSaleLink(order: string, sale: number): void {
+  const entries = Object.entries(loadSaleLinks()).filter(([id]) => id !== order);
+  entries.push([order, sale]);
+  write(SALE_LINK_KEY, JSON.stringify(Object.fromEntries(entries.slice(-SALE_SYNC_MAX))));
+}

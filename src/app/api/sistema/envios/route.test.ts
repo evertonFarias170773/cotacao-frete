@@ -80,6 +80,27 @@ describe("POST /api/sistema/envios", () => {
     expect(calls.some((call) => call.url.startsWith(SISTEMA))).toBe(false);
   });
 
+  test("an order made outside the integration is recorded in the sale given, after checking its NF-e", async () => {
+    const KEY = "43260946867029000176550010000123451123456780";
+    const sale = { ...(await import("@/lib/__fixtures__/sistema-venda.json")).default, numero: 8013 };
+    const calls = stubBoth({ status: "generated", tags: [{ tag: "cotador-fretes" }], invoice: { key: KEY } }, () => jsonResponse(200, sale));
+    const response = await POST(await authedRequest(url, jsonBody({ order: ID, sale: 8013 })));
+    expect(response.status).toBe(200);
+    const sistema = calls.filter((call) => call.url.startsWith(SISTEMA));
+    expect(sistema.map((call) => `${call.method} ${call.url.slice(SISTEMA.length)}`)).toEqual(["GET /vendas/8013", "POST /vendas/8013/envio"]);
+  });
+
+  test("an order of another NF-e is not recorded in the sale given", async () => {
+    const sale = { ...(await import("@/lib/__fixtures__/sistema-venda.json")).default, numero: 8013 };
+    const calls = stubBoth(
+      { status: "generated", tags: [], invoice: { key: "43260900000000000000550010000000011000000011" } },
+      () => jsonResponse(200, sale),
+    );
+    const response = await POST(await authedRequest(url, jsonBody({ order: ID, sale: 8013 })));
+    expect(response.status).toBe(409);
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
   test("needs a session and a Melhor Envio order id", async () => {
     stubBoth({}, () => jsonResponse(200, { ok: true }));
     expect((await POST(new Request(url, jsonBody({ order: ID })))).status).toBe(401);

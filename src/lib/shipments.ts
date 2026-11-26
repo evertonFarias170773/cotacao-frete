@@ -94,6 +94,10 @@ export async function addToCart(contract: ContractRequest): Promise<CartResult> 
     }
   } catch (error) {
     await removeFromCart(created.map((order) => order.id));
+    if (contract.content.kind === "invoice" && error instanceof QuoteError && KEY_IN_USE.test(error.message)) {
+      const existing = await findShipmentByInvoiceKey(contract.content.key).catch(() => null);
+      if (existing) throw new ExistingShipmentError(error.message, existing);
+    }
     throw error;
   }
 
@@ -168,6 +172,7 @@ const orderSchema = z.looseObject({
   service: z
     .looseObject({ name: z.string().nullish(), company: z.looseObject({ name: z.string().nullish() }).nullish() })
     .nullish(),
+  invoice: z.looseObject({ key: z.string().nullish() }).nullish(),
 });
 
 const toCents = (value: number) => Math.round(value * 100);
@@ -364,9 +369,24 @@ export async function labelsStatus(ids: string[]): Promise<LabelStatus[]> {
  * browser). The sale comes from the order's tag; `canceled` is set right after a cancellation the
  * app requested, because Melhor Envio takes a while to show it.
  */
-export async function saleLabelRecord(id: string, canceled = false): Promise<{ sale: number; record: LabelRecord }> {
+export async function saleLabelRecord(
+  id: string,
+  canceled = false,
+  /** A sale chosen on screen for an order made outside the integration: its NF-e key must be the order's. */
+  linked?: { sale: number; invoiceKey: string },
+): Promise<{ sale: number; record: LabelRecord }> {
   const order = await getOrder(id);
-  const sale = saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag));
+  const tagged = saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag));
+  let sale = tagged;
+  if (!tagged && linked) {
+    const key = (order.invoice?.key ?? "").replace(/\D/g, "");
+    if (!key || key !== linked.invoiceKey) {
+      throw new QuoteError(409, `Este envio não é da NF-e da venda ${linked.sale}. Nada foi registrado.`);
+    }
+    sale = linked.sale;
+  } else if (tagged && linked && tagged !== linked.sale) {
+    throw new QuoteError(409, `Este envio é da venda ${tagged}, não da venda ${linked.sale}.`);
+  }
   if (!sale) throw new QuoteError(422, "Este envio não é de uma venda do sistema.");
   const situation = canceled ? "cancelada" : situationFor(order.status ?? "");
   if (!situation) throw new QuoteError(409, "A etiqueta deste envio ainda não foi gerada.");
@@ -462,6 +482,7 @@ const listedOrderSchema = z.looseObject({
     .looseObject({ name: z.string().nullish(), company: z.looseObject({ name: z.string().nullish() }).nullish() })
     .nullish(),
   tags: z.array(z.looseObject({ tag: z.string().nullish() })).nullish(),
+  invoice: z.looseObject({ key: z.string().nullish() }).nullish(),
 });
 
 const listPageSchema = z.looseObject({
@@ -510,6 +531,38 @@ export async function listShipments({ page, status }: { page: number; status?: S
     lastPage: data.last_page ?? page,
     total: data.total ?? data.data.length,
   };
+}
+
+/** Melhor Envio refuses an NF-e key already used by another active shipment (production, Nov 2026). */
+export const KEY_IN_USE = /chave d[ae] (NF-?e|nota)[^.]*vinculad[ao] a outro envio/i;
+
+/** How far back the shipment of a key is looked for: 10 pages of 10, newest first. */
+const KEY_SEARCH_PAGES = 10;
+
+/**
+ * The active shipment that holds an NF-e key. The search endpoint does not index invoice keys
+ * (checked in the sandbox), so the newest shipments are read page by page.
+ */
+export async function findShipmentByInvoiceKey(key: string): Promise<ShipmentSummary | null> {
+  const wanted = key.replace(/\D/g, "");
+  for (let page = 1; page <= KEY_SEARCH_PAGES; page++) {
+    const data = await readListPage(`/api/v2/me/orders?page=${page}`);
+    const hit = data.data.find((order) => order.status !== "canceled" && (order.invoice?.key ?? "").replace(/\D/g, "") === wanted);
+    if (hit) return toSummary(hit);
+    if (data.data.length === 0 || (data.last_page ?? page) <= page) break;
+  }
+  return null;
+}
+
+/** The cart refused the NF-e because another active shipment has it; that shipment comes along. */
+export class ExistingShipmentError extends QuoteError {
+  readonly existing: ShipmentSummary;
+
+  constructor(message: string, existing: ShipmentSummary) {
+    super(409, message);
+    this.name = "ExistingShipmentError";
+    this.existing = existing;
+  }
 }
 
 /** What is still in the cart, waiting for payment. */

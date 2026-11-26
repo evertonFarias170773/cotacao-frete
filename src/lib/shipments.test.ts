@@ -5,7 +5,9 @@ import type { ContractRequest } from "./recipient";
 import { SAME_DOCUMENT_MESSAGE } from "./recipient";
 import {
   APP_TAG,
+  ExistingShipmentError,
   addToCart,
+  findShipmentByInvoiceKey,
   cancelShipment,
   createPixForOrders,
   generateLabels,
@@ -601,6 +603,67 @@ describe("shipment listings", () => {
   });
 });
 
+describe("an NF-e already in an active shipment", () => {
+  const KEY = "43260946867029000176550010000123451123456780";
+  const withInvoice = { ...contract, content: { kind: "invoice" as const, key: KEY } };
+  const IN_USE = { message: "Esta chave de NF-e já está vinculada a outro envio ativo" };
+  const list = fixture<{ data: Record<string, unknown>[] }>("orders-list");
+  const order = (id: string, status: string, key: string | null) => ({
+    ...list.data[0],
+    id,
+    status,
+    invoice: key ? { model: "55", number: "12345", key } : null,
+  });
+  const page = (current: number, last: number, data: unknown[]) => jsonResponse(200, { current_page: current, last_page: last, total: 20, data });
+
+  test("the cart refusal brings that shipment, found by the key in the account's shipments", async () => {
+    const { calls } = fakeMelhorEnvio([
+      { method: "POST", path: /\/cart$/, reply: () => jsonResponse(422, IN_USE) },
+      {
+        method: "GET",
+        path: /\/orders\?page=/,
+        reply: (_body, call) =>
+          call === 1
+            ? page(1, 2, [order("11111111-1111-4111-8111-111111111111", "generated", "43260900000000000000550010000000011000000011")])
+            : page(2, 2, [
+                order("22222222-2222-4222-8222-222222222222", "canceled", KEY),
+                order("33333333-3333-4333-8333-333333333333", "generated", KEY),
+              ]),
+      },
+    ]);
+    const error = await addToCart(withInvoice).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(ExistingShipmentError);
+    expect(error).toMatchObject({ status: 409, message: IN_USE.message });
+    // The cancelled one with the same key is skipped.
+    expect((error as ExistingShipmentError).existing).toMatchObject({ id: "33333333-3333-4333-8333-333333333333", status: "generated", service: "Correios · PAC" });
+    expect(calls.map((call) => call.path)).toEqual(["/api/v2/me/cart", "/api/v2/me/orders?page=1", "/api/v2/me/orders?page=2"]);
+  });
+
+  test("not found: the Melhor Envio refusal stays as it is", async () => {
+    fakeMelhorEnvio([
+      { method: "POST", path: /\/cart$/, reply: () => jsonResponse(422, IN_USE) },
+      { method: "GET", path: /\/orders\?page=/, reply: () => page(1, 1, [order("11111111-1111-4111-8111-111111111111", "generated", null)]) },
+    ]);
+    const error = await addToCart(withInvoice).catch((err: unknown) => err);
+    expect(error).not.toBeInstanceOf(ExistingShipmentError);
+    expect(error).toMatchObject({ status: 422, message: IN_USE.message });
+  });
+
+  test("other refusals do not look for anything", async () => {
+    const { calls } = fakeMelhorEnvio([{ method: "POST", path: /\/cart$/, reply: () => jsonResponse(422, { message: "CEP inválido" }) }]);
+    await expect(addToCart(withInvoice)).rejects.toMatchObject({ message: "CEP inválido" });
+    expect(calls).toHaveLength(1);
+  });
+
+  test("the search stops after 10 pages", async () => {
+    const { calls } = fakeMelhorEnvio([
+      { method: "GET", path: /\/orders\?page=/, reply: (_body, call) => page(call, 50, [order("11111111-1111-4111-8111-111111111111", "generated", null)]) },
+    ]);
+    expect(await findShipmentByInvoiceKey(KEY)).toBeNull();
+    expect(calls).toHaveLength(10);
+  });
+});
+
 describe("saleLabelRecord", () => {
   const ID = "a2db3844-f23e-4367-b6cf-02fb76413df5";
   const order = (extra: Record<string, unknown>) => ({
@@ -644,6 +707,19 @@ describe("saleLabelRecord", () => {
   test("a label not generated yet is not recorded", async () => {
     stubOrder({ status: "released" });
     await expect(saleLabelRecord(ID)).rejects.toMatchObject({ status: 409 });
+  });
+
+  test("an order made outside the integration is recorded in the sale chosen on screen when its NF-e is the sale's", async () => {
+    const KEY = "43260946867029000176550010000123451123456780";
+    stubOrder({ status: "generated", tags: [], invoice: { key: KEY } });
+    expect((await saleLabelRecord(ID, false, { sale: 8013, invoiceKey: KEY })).sale).toBe(8013);
+  });
+
+  test("... and refused when the NF-e is another one, or the order is tagged with another sale", async () => {
+    stubOrder({ status: "generated", tags: [], invoice: { key: "43260900000000000000550010000000011000000011" } });
+    await expect(saleLabelRecord(ID, false, { sale: 8013, invoiceKey: "43260946867029000176550010000123451123456780" })).rejects.toMatchObject({ status: 409 });
+    stubOrder({ status: "generated" });
+    await expect(saleLabelRecord(ID, false, { sale: 8013, invoiceKey: "x" })).rejects.toMatchObject({ status: 409, message: "Este envio é da venda 1001, não da venda 8013." });
   });
 
   test("an order without the sale tag is refused", async () => {

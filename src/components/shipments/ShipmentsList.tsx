@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useHydrated } from "@/hooks/useHydrated";
 import { callApi } from "@/lib/apiClient";
 import { formatCurrency } from "@/lib/format";
-import { loadPendingPayment, type PendingPayment } from "@/lib/storage";
+import { loadPendingPayment, loadSaleLink, type PendingPayment } from "@/lib/storage";
 import { LabelPanel } from "../payment/LabelPanel";
 import { PaymentPanel } from "../payment/PaymentPanel";
 import { SaleRegistration } from "../sistema/SaleRegistration";
@@ -70,6 +70,14 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
       active = false;
     };
   }, [page, status, reloadKey]);
+
+  /** The sale of an order: its "Venda N" tag, or the sale it was linked to on this device. */
+  function saleOf(item: ShipmentSummary): { sale: number; linked: boolean } | null {
+    if (!sistemaEnabled) return null;
+    if (item.saleNumber !== null) return { sale: item.saleNumber, linked: false };
+    const sale = loadSaleLink(item.id);
+    return sale ? { sale, linked: true } : null;
+  }
 
   async function cancel(item: ShipmentSummary) {
     const question = `Cancelar a etiqueta de ${formatCurrency(item.price)}? O valor volta para a carteira em até 12 horas.`;
@@ -215,7 +223,7 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
             {list.items.map((item) => (
               <ShipmentRow key={item.id} shipment={item}>
                 {action?.kind === "label" && action.id === item.id ? (
-                  <LabelPanel orders={[item.id]} saleNumber={sistemaEnabled ? (item.saleNumber ?? undefined) : undefined} />
+                  <LabelPanel orders={[item.id]} saleNumber={saleOf(item)?.sale} saleLinked={saleOf(item)?.linked} />
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {item.generated && item.status !== "canceled" ? (
@@ -245,12 +253,13 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
                     Cancelamento pedido. O valor volta para a carteira em até 12 horas.
                   </p>
                 )}
-                {sistemaEnabled && item.saleNumber !== null && action?.id !== item.id && (
+                {saleOf(item) && action?.id !== item.id && (
                   <SaleRegistration
                     // A new key after cancelling: the cancellation is a new record, sent at once.
                     key={cancelled.has(item.id) ? "cancelada" : "envio"}
                     order={item.id}
-                    sale={item.saleNumber}
+                    sale={saleOf(item)!.sale}
+                    linked={saleOf(item)!.linked}
                     status={item.status}
                     tracking={item.tracking}
                     canceled={cancelled.has(item.id)}

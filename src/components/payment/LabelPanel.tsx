@@ -16,7 +16,7 @@ const GIVE_UP_MS = 2 * 60 * 1000;
  * One label per order: carriers such as Correios take one volume per label.
  */
 /** `saleNumber`: sale of the management system; each label is recorded there once it exists. */
-export function LabelPanel({ orders, saleNumber }: { orders: string[]; saleNumber?: number }) {
+export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders: string[]; saleNumber?: number; saleLinked?: boolean }) {
   const [results, setResults] = useState<Record<string, GenerateResult>>({});
   const [labels, setLabels] = useState<Record<string, LabelStatus>>({});
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +106,7 @@ export function LabelPanel({ orders, saleNumber }: { orders: string[]; saleNumbe
                     Imprimir etiqueta
                   </a>
                   {saleNumber !== undefined && (
-                    <SaleRegistration order={id} sale={saleNumber} status={label.status} tracking={label.tracking} />
+                    <SaleRegistration order={id} sale={saleNumber} status={label.status} tracking={label.tracking} linked={saleLinked} />
                   )}
                 </>
               ) : result && !result.ok ? (
