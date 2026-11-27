@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { QuoteError } from "./errors";
 import { mockSistemaFetch } from "./sistemaMock";
 import { saleResponseSchema, toSistemaSale, type LabelRecord, type SistemaSale } from "./sistema";
@@ -122,6 +123,31 @@ export async function fetchSale(number: number): Promise<SistemaSale> {
     throw new QuoteError(502, SISTEMA_UNAVAILABLE);
   }
   return toSistemaSale(parsed.data);
+}
+
+/** At most this many NF-e keys per F3 call. */
+export const KEYS_PER_CALL = 50;
+
+const keySalesSchema = z.looseObject({
+  vendas: z.array(z.looseObject({ chave: z.string(), numero: z.coerce.number().int().positive() })).nullish(),
+});
+
+/**
+ * F3: the sale of each NF-e key (up to 50), for orders made outside the app. Keys without a sale of
+ * the system are simply missing from the answer.
+ */
+export async function salesByInvoiceKeys(keys: string[]): Promise<Map<string, number>> {
+  const config = requireConfig();
+  const chaves = [...new Set(keys)].slice(0, KEYS_PER_CALL);
+  if (chaves.length === 0) return new Map();
+  const reply = await call(config, "/notas/vendas", { method: "POST", body: { chaves } });
+  if (!reply || reply.status < 200 || reply.status >= 300) throw failure(0, reply);
+  const parsed = keySalesSchema.safeParse(reply.body);
+  if (!parsed.success) {
+    logFailure(0, "resposta inesperada em notas/vendas");
+    throw new QuoteError(502, SISTEMA_UNAVAILABLE);
+  }
+  return new Map((parsed.data.vendas ?? []).map((item) => [item.chave.replace(/\D/g, ""), item.numero]));
 }
 
 /** Records (or updates) a label of the sale. Idempotent on the system side by the Melhor Envio id. */

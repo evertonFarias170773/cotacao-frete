@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { QuoteError } from "./errors";
 import type { LabelRecord } from "./sistema";
-import { DEFAULT_SISTEMA_API_URL, SISTEMA_UNAVAILABLE, fetchSale, recordLabel, sistemaConfigured } from "./sistemaClient";
+import { DEFAULT_SISTEMA_API_URL, SISTEMA_UNAVAILABLE, fetchSale, recordLabel, salesByInvoiceKeys, sistemaConfigured } from "./sistemaClient";
 import raw from "./__fixtures__/sistema-venda.json";
 
 const KEY = "k".repeat(40);
@@ -190,5 +190,34 @@ describe("the fictitious system (SISTEMA_API_URL=mock)", () => {
     expect((await failure(fetchSale(1003))).message).toMatch(/aprovada/);
     expect((await failure(fetchSale(1004))).message).toMatch(/FOB/);
     expect((await failure(fetchSale(5))).status).toBe(404);
+  });
+
+  test("F3 finds sale 1001 by its NF-e key and leaves other keys out", async () => {
+    const found = await salesByInvoiceKeys(["43260946867029000176550010000123451123456780", "9".repeat(44)]);
+    expect([...found]).toEqual([["43260946867029000176550010000123451123456780", 1001]]);
+  });
+});
+
+describe("salesByInvoiceKeys (F3)", () => {
+  beforeEach(() => {
+    vi.stubEnv("SISTEMA_API_URL", BASE);
+    vi.stubEnv("SISTEMA_FRETE_KEY", KEY);
+  });
+
+  test("posts up to 50 distinct keys with the key header and maps key → sale", async () => {
+    const keys = Array.from({ length: 60 }, (_, i) => String(i).padStart(44, "4"));
+    const calls = stubFetch(() => json(200, { ok: true, vendas: [{ chave: keys[1], numero: 8013 }] }));
+    const found = await salesByInvoiceKeys([...keys, keys[0]]);
+    expect(found.get(keys[1])).toBe(8013);
+    expect(calls[0]).toMatchObject({ url: `${BASE}/notas/vendas`, method: "POST" });
+    expect(calls[0].headers.get("x-api-key")).toBe(KEY);
+    expect((calls[0].body as { chaves: string[] }).chaves).toHaveLength(50);
+  });
+
+  test("no keys, no call; a 429 is the wait-a-minute error", async () => {
+    const calls = stubFetch(() => json(429, { erro: { codigo: "LIMITE" } }));
+    expect((await salesByInvoiceKeys([])).size).toBe(0);
+    expect(calls).toHaveLength(0);
+    expect((await failure(salesByInvoiceKeys(["1".repeat(44)]))).status).toBe(429);
   });
 });

@@ -60,12 +60,13 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
     setSyncing(true);
     setSyncNote(null);
     try {
-      const result = await callApi<{ sent: number; failed: { sale: number; reason: string }[] }>("/api/sistema/sincronizar", {
-        method: "POST",
-      });
+      const result = await callApi<{ sent: number; updated: number[]; failed: { sale: number; reason: string }[]; notice: string | null }>(
+        "/api/sistema/sincronizar",
+        { method: "POST" },
+      );
       const failed = result.failed.map((item) => `venda ${item.sale}: ${item.reason}`).join(" · ");
       setSyncNote(
-        `Sistema: ${result.sent === 0 ? "nada novo a enviar" : `${result.sent} etiqueta(s) atualizada(s)`}.${failed ? ` Não atualizado: ${failed}` : ""}`,
+        `Sistema: ${result.sent === 0 ? "nada novo a enviar" : `${result.sent} etiqueta(s) atualizada(s) (venda ${result.updated.join(", ")})`}.${failed ? ` Não atualizado: ${failed}.` : ""}${result.notice ? ` ${result.notice}` : ""}`,
       );
     } catch (err) {
       setSyncNote(`Sistema não atualizado: ${err instanceof Error ? err.message : "tente de novo."}`);

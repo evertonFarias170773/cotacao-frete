@@ -31,6 +31,6 @@ describe("GET /api/cron/sistema", () => {
 
     const response = await GET(request("Bearer segredo-de-teste"));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ sales: 0, sent: 0, unchanged: 0, failed: [] });
+    expect(await response.json()).toEqual({ sales: 0, sent: 0, updated: [], unchanged: 0, failed: [], notice: null });
   });
 });

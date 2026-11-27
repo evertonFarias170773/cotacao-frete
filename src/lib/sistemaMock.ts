@@ -7,6 +7,7 @@ import path from "node:path";
  * Never active in Vercel production (sistemaClient checks it). Answers like the real contract:
  *
  * - 1001: approved sale with the fictitious NF-e (src/lib/__fixtures__/nfe-ficticia.xml), Correios PAC;
+ *   F3 (/notas/vendas) finds 1001 by that NF-e key and nothing else;
  * - 1002: 409 SEM_NOTA · 1003: 409 NAO_APROVADA · 1004: 409 FRETE_SEM_ETIQUETA · anything else: 404.
  *
  * Labels recorded with POST stay in memory until the server restarts.
@@ -77,7 +78,20 @@ async function sale1001() {
   };
 }
 
+/** F3: only the fictitious NF-e of sale 1001 belongs to a sale. */
+function keySales(body: unknown) {
+  const chaves = (body as { chaves?: unknown } | null)?.chaves;
+  if (!Array.isArray(chaves) || chaves.length < 1 || chaves.length > 50 || chaves.some((key) => !/^\d{44}$/.test(String(key)))) {
+    return { status: 400, body: { erro: { codigo: "CAMPO_INVALIDO", mensagem: "Chaves inválidas.", campo: "chaves" } } };
+  }
+  const vendas = [...new Set(chaves.map(String))]
+    .filter((chave) => chave === "43260946867029000176550010000123451123456780")
+    .map((chave) => ({ chave, numero: 1001 }));
+  return { status: 200, body: { ok: true, vendas } };
+}
+
 export async function mockSistemaFetch(method: "GET" | "POST", url: string, body: unknown) {
+  if (url === "/notas/vendas") return method === "POST" ? keySales(body) : fail(405, "METODO", "Método não aceito.");
   const match = /^\/vendas\/(\d{1,9})(\/envio)?$/.exec(url);
   const number = match ? Number(match[1]) : 0;
   if (number === 1002) return fail(409, "SEM_NOTA", "A venda não tem NF-e de produção autorizada.");

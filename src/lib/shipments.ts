@@ -533,12 +533,18 @@ export async function listShipments({ page, status }: { page: number; status?: S
   };
 }
 
-/** An order of a system sale, with what F2 records about it. */
-export type SaleOrder = { sale: number; record: LabelRecord };
+/** A labelled order among the newest ones, with what F2 records about it. */
+export type SaleOrder = {
+  /** From the "Venda N" tag written when it was contracted; null for orders made outside the app. */
+  sale: number | null;
+  /** NF-e key the order carries (44 digits), or "" — finds the sale of an untagged order (F3). */
+  invoiceKey: string;
+  record: LabelRecord;
+};
 
 /**
- * The sale orders among the account's newest shipments (`pages` of 10): the sale comes from the
- * "Venda N" tag written in the order when it was contracted. Orders without a label yet are left out.
+ * The labelled orders among the account's newest shipments (`pages` of 10). Orders without a label
+ * yet are left out, and so are untagged ones without an NF-e key (no way to know their sale).
  */
 export async function recentSaleOrders(pages: number): Promise<SaleOrder[]> {
   const found: SaleOrder[] = [];
@@ -546,11 +552,13 @@ export async function recentSaleOrders(pages: number): Promise<SaleOrder[]> {
     const data = await readListPage(`/api/v2/me/orders?page=${page}`);
     for (const order of data.data) {
       const sale = saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag));
+      const invoiceKey = (order.invoice?.key ?? "").replace(/\D/g, "");
       const tracking = order.tracking ?? order.self_tracking ?? null;
       const situation = situationFor(order.status ?? "", tracking);
-      if (!sale || !situation) continue;
+      if (!situation || (!sale && invoiceKey.length !== 44)) continue;
       found.push({
         sale,
+        invoiceKey,
         record: labelRecord({
           id: order.id,
           carrier: order.service?.company?.name ?? "",

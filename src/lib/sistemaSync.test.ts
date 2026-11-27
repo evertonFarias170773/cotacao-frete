@@ -14,13 +14,14 @@ const sale = (numero: number, envios: unknown[]) => ({ ...saleFixture, numero, e
 type Call = { url: string; method: string; body: unknown };
 
 /** The account's shipments (one page) and the system, behind one fetch. */
-function stub(orders: Record<string, unknown>[], sales: Record<number, unknown>) {
+function stub(orders: Record<string, unknown>[], sales: Record<number, unknown>, keySales: () => Response = () => jsonResponse(200, { ok: true, vendas: [] })) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (target: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       calls.push({ url: target, method, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined });
+      if (target === `${SISTEMA}/notas/vendas`) return keySales();
       if (target.startsWith(SISTEMA)) {
         const number = Number(/vendas\/(\d+)/.exec(target)?.[1]);
         if (method === "POST") return jsonResponse(200, { ok: true });
@@ -33,7 +34,7 @@ function stub(orders: Record<string, unknown>[], sales: Record<number, unknown>)
 }
 
 const listed = fixture<{ data: Record<string, unknown>[] }>("orders-list").data[0];
-const order = (id: string, status: string, tracking: string | null, tags: string[]) => ({
+const order = (id: string, status: string, tracking: string | null, tags: string[], key: string | null = null) => ({
   ...listed,
   id,
   status,
@@ -41,6 +42,7 @@ const order = (id: string, status: string, tracking: string | null, tags: string
   price: 68.83,
   service: { name: "PAC", company: { name: "Correios" } },
   tags: tags.map((tag) => ({ tag, url: null })),
+  invoice: key ? { key } : null,
 });
 
 const label = (id: string, situacao: string, rastreio: string) => ({
@@ -83,7 +85,7 @@ describe("syncSales", () => {
       },
     );
 
-    expect(await syncSales()).toEqual({ sales: 2, sent: 2, unchanged: 1, failed: [] });
+    expect(await syncSales()).toEqual({ sales: 2, sent: 2, updated: [1001, 1002], unchanged: 1, failed: [], notice: null });
     const posts = calls.filter((call) => call.method === "POST");
     expect(posts.map((call) => call.url)).toEqual([`${SISTEMA}/vendas/1001/envio`, `${SISTEMA}/vendas/1002/envio`]);
     expect(posts[0].body).toMatchObject({ melhorEnvioId: A, situacao: "postada", rastreio: "AB123456789BR" });
@@ -118,9 +120,87 @@ describe("syncSales", () => {
     expect(await syncSales()).toEqual({
       sales: 1,
       sent: 1,
+      updated: [1001],
       unchanged: 0,
       failed: [{ sale: 7777, reason: "Venda não encontrada no sistema." }],
+      notice: null,
     });
     expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([`${SISTEMA}/vendas/1001/envio`]);
+  });
+});
+
+describe("syncSales: orders made outside the app (no tag), by the NF-e key (F3)", () => {
+  const K1 = "4326110000000000000055002000009917100009917".padEnd(44, "0");
+  const K2 = "4326110000000000000055002000009918100009918".padEnd(44, "5");
+  const K3 = "4326110000000000000055002000009919100009919".padEnd(44, "9");
+
+  test("the key found by F3 gives the sale; a key not found is left out; the tag always wins", async () => {
+    const calls = stub(
+      [
+        order(A, "released", "AZL-XA00000001", [], K1), // outside the app, F3 finds sale 8013
+        order(B, "generated", "X2", [], K2), // outside the app, F3 does not know the key
+        order(C, "generated", "X3", ["Venda 1001"], K3), // tagged: F3 is not asked about it
+        order(D, "released", null, [], K1), // paid, no label yet: left out
+      ],
+      { 8013: sale(8013, []), 1001: sale(1001, [label(C, "gerada", "X3")]) },
+      () => jsonResponse(200, { ok: true, vendas: [{ chave: K1, numero: 8013 }] }),
+    );
+
+    expect(await syncSales()).toEqual({ sales: 2, sent: 1, updated: [8013], unchanged: 1, failed: [], notice: null });
+    const f3 = calls.filter((call) => call.url === `${SISTEMA}/notas/vendas`);
+    expect(f3).toHaveLength(1);
+    expect(f3[0]).toMatchObject({ method: "POST", body: { chaves: [K1, K2] } });
+    const posts = calls.filter((call) => call.method === "POST" && call.url.endsWith("/envio"));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+      url: `${SISTEMA}/vendas/8013/envio`,
+      body: { melhorEnvioId: A, situacao: "gerada", rastreio: "AZL-XA00000001" },
+    });
+  });
+
+  test("F3 unavailable: the tagged orders still go, with a notice", async () => {
+    const calls = stub(
+      [order(A, "generated", "X1", [], K1), order(B, "generated", "X2", ["Venda 1001"])],
+      { 1001: sale(1001, []) },
+      () => jsonResponse(503, { erro: { codigo: "INDISPONIVEL" } }),
+    );
+    const result = await syncSales();
+    expect(result).toMatchObject({ sent: 1, updated: [1001] });
+    expect(result.notice).toMatch(/fora do app não conferidos/);
+    expect(calls.filter((call) => call.url.endsWith("/envio")).map((call) => call.url)).toEqual([`${SISTEMA}/vendas/1001/envio`]);
+  });
+
+  test("429 from the system stops the run at once: nothing else is called", async () => {
+    let reads = 0;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (target: string, init: RequestInit = {}) => {
+        calls.push(`${init.method ?? "GET"} ${target}`);
+        if (target === `${SISTEMA}/notas/vendas`) return jsonResponse(200, { ok: true, vendas: [] });
+        if (target.startsWith(SISTEMA)) {
+          reads++;
+          return jsonResponse(429, { erro: { codigo: "LIMITE" } });
+        }
+        return jsonResponse(200, {
+          current_page: 1,
+          last_page: 1,
+          data: [order(A, "generated", "X1", ["Venda 1001"]), order(B, "generated", "X2", ["Venda 1002"])],
+        });
+      }),
+    );
+    const result = await syncSales();
+    expect(result).toMatchObject({ sent: 0, failed: [] });
+    expect(result.notice).toMatch(/limite de consultas/);
+    expect(reads).toBe(1);
+    expect(calls.some((call) => call.startsWith("POST") && call.endsWith("/envio"))).toBe(false);
+  });
+
+  test("a 429 on F3 stops before reading any sale", async () => {
+    const calls = stub([order(A, "generated", "X1", [], K1), order(B, "generated", "X2", ["Venda 1001"])], { 1001: sale(1001, []) }, () =>
+      jsonResponse(429, { erro: { codigo: "LIMITE" } }),
+    );
+    expect((await syncSales()).notice).toMatch(/limite de consultas/);
+    expect(calls.filter((call) => call.url.startsWith(`${SISTEMA}/vendas`))).toHaveLength(0);
   });
 });
