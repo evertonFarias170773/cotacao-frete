@@ -249,6 +249,9 @@ describe("the label sent back to the system", () => {
     expect(situationFor("delivered")).toBe("postada");
     expect(situationFor("canceled")).toBe("cancelada");
     expect(situationFor("released")).toBeNull();
+    // Paid with a tracking code already (Azul Cargo): the label exists.
+    expect(situationFor("released", "AZ0001")).toBe("gerada");
+    expect(situationFor("released", " ")).toBeNull();
     expect(situationFor("pending")).toBeNull();
   });
 
@@ -259,6 +262,7 @@ describe("the label sent back to the system", () => {
 
   test("the signature changes when the tracking appears or the situation changes", () => {
     expect(expectedSignature("released", null)).toBeNull();
+    expect(expectedSignature("released", "AZ0001")).toBe("gerada|AZ0001");
     expect(expectedSignature("generated", null)).toBe("gerada|");
     expect(expectedSignature("generated", "AB123BR")).toBe("gerada|AB123BR");
     expect(expectedSignature("posted", "AB123BR")).toBe("postada|AB123BR");

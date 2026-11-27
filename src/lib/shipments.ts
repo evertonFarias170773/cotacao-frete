@@ -388,7 +388,7 @@ export async function saleLabelRecord(
     throw new QuoteError(409, `Este envio é da venda ${tagged}, não da venda ${linked.sale}.`);
   }
   if (!sale) throw new QuoteError(422, "Este envio não é de uma venda do sistema.");
-  const situation = canceled ? "cancelada" : situationFor(order.status ?? "");
+  const situation = canceled ? "cancelada" : situationFor(order.status ?? "", order.tracking ?? order.self_tracking ?? null);
   if (!situation) throw new QuoteError(409, "A etiqueta deste envio ainda não foi gerada.");
   return {
     sale,
@@ -531,6 +531,39 @@ export async function listShipments({ page, status }: { page: number; status?: S
     lastPage: data.last_page ?? page,
     total: data.total ?? data.data.length,
   };
+}
+
+/** An order of a system sale, with what F2 records about it. */
+export type SaleOrder = { sale: number; record: LabelRecord };
+
+/**
+ * The sale orders among the account's newest shipments (`pages` of 10): the sale comes from the
+ * "Venda N" tag written in the order when it was contracted. Orders without a label yet are left out.
+ */
+export async function recentSaleOrders(pages: number): Promise<SaleOrder[]> {
+  const found: SaleOrder[] = [];
+  for (let page = 1; page <= pages; page++) {
+    const data = await readListPage(`/api/v2/me/orders?page=${page}`);
+    for (const order of data.data) {
+      const sale = saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag));
+      const tracking = order.tracking ?? order.self_tracking ?? null;
+      const situation = situationFor(order.status ?? "", tracking);
+      if (!sale || !situation) continue;
+      found.push({
+        sale,
+        record: labelRecord({
+          id: order.id,
+          carrier: order.service?.company?.name ?? "",
+          service: order.service?.name ?? "",
+          price: order.price ?? null,
+          tracking,
+          situation,
+        }),
+      });
+    }
+    if (data.data.length === 0 || (data.last_page ?? page) <= page) break;
+  }
+  return found;
 }
 
 /** Melhor Envio refuses an NF-e key already used by another active shipment (production, Nov 2026). */

@@ -24,8 +24,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except the login page, the login API and the files the PWA needs before logging in.
+  // Everything except the login page, the login API, the cron (CRON_SECRET, checked in the route)
+  // and the files the PWA needs before logging in.
   matcher: [
-    "/((?!entrar|api/session|_next/static|_next/image|icons/|manifest.webmanifest|sw.js|favicon.ico|icon.png|apple-icon.png).*)",
+    "/((?!entrar|api/session|api/cron/|_next/static|_next/image|icons/|manifest.webmanifest|sw.js|favicon.ico|icon.png|apple-icon.png).*)",
   ],
 };

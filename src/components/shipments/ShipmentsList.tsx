@@ -48,7 +48,31 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
   const [cancelled, setCancelled] = useState<Set<string>>(() => new Set());
   const [reloadKey, setReloadKey] = useState(0);
 
+  const [syncNote, setSyncNote] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
+
+  /** "Atualizar": reloads the list and, for system sales, sends the current tracking (on the server). */
+  async function refresh() {
+    reload();
+    if (!sistemaEnabled) return;
+    setSyncing(true);
+    setSyncNote(null);
+    try {
+      const result = await callApi<{ sent: number; failed: { sale: number; reason: string }[] }>("/api/sistema/sincronizar", {
+        method: "POST",
+      });
+      const failed = result.failed.map((item) => `venda ${item.sale}: ${item.reason}`).join(" · ");
+      setSyncNote(
+        `Sistema: ${result.sent === 0 ? "nada novo a enviar" : `${result.sent} etiqueta(s) atualizada(s)`}.${failed ? ` Não atualizado: ${failed}` : ""}`,
+      );
+    } catch (err) {
+      setSyncNote(`Sistema não atualizado: ${err instanceof Error ? err.message : "tente de novo."}`);
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -186,10 +210,15 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Envios da conta</h2>
-          <button type="button" className={actionButton} onClick={reload}>
-            <RotateCw className="h-4 w-4" aria-hidden /> Atualizar
+          <button type="button" className={actionButton} onClick={() => void refresh()} disabled={syncing}>
+            {syncing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RotateCw className="h-4 w-4" aria-hidden />} Atualizar
           </button>
         </div>
+        {syncNote && (
+          <p className="text-xs text-zinc-600 dark:text-zinc-300" role="status">
+            {syncNote}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por status">
           {FILTERS.map((filter) => (
             <button
