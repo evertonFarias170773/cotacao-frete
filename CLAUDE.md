@@ -1,5 +1,5 @@
 ## Regras da casa (Everton)
-- Responda SEMPRE em português do Brasil, inclusive relatórios, commits e comentários de entrega.
+- Commits, relatórios e entregas em português do Brasil. Código e comentários no código continuam em inglês.
 - Antes de começar qualquer tarefa: git status e git pull; alteração de outra sessão não se toca.
 - Commit só dos arquivos da tarefa (nunca git add -A).
 - Segredos (chaves, tokens, senhas, strings de banco): nunca no código, no git, em log ou no chat; só o NOME da variável.
