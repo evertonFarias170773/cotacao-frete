@@ -7,6 +7,7 @@ import {
   APP_TAG,
   ExistingShipmentError,
   addToCart,
+  documentsUrl,
   findShipmentByInvoiceKey,
   cancelShipment,
   createPixForOrders,
@@ -458,13 +459,13 @@ describe("labels", () => {
             200,
             n === 1
               ? { id: A, status: "generated", generated_at: "2026-09-28 20:00:00", tracking: "ME2600000001BR" }
-              : { id: B, status: "released", generated_at: null, tracking: null, self_tracking: null },
+              : { id: B, status: "released", generated_at: null, tracking: null, self_tracking: null, service: { name: "E-commerce", company: { id: 9, name: "Azul Cargo" } } },
           ),
       },
     ]);
     expect(await labelsStatus([A, B])).toEqual([
-      { id: A, status: "generated", generated: true, tracking: "ME2600000001BR" },
-      { id: B, status: "released", generated: false, tracking: null },
+      { id: A, status: "generated", generated: true, tracking: "ME2600000001BR", waybill: false },
+      { id: B, status: "released", generated: false, tracking: null, waybill: true },
     ]);
   });
 });
@@ -537,8 +538,39 @@ describe("labelFile", () => {
   });
 });
 
+describe("documentsUrl", () => {
+  const ORDER = "a2db3844-f23e-4367-b6cf-02fb76413df5";
+  const print = (status: number, body: unknown) =>
+    fakeMelhorEnvio([{ method: "POST", path: /\/shipment\/print$/, reply: () => jsonResponse(status, body) }]);
+
+  test("asks for a private print page of that order only", async () => {
+    const { calls } = print(200, { url: "https://melhorenvio.com.br/portal/imprimir/abc123" });
+    expect(await documentsUrl(ORDER)).toBe("https://melhorenvio.com.br/portal/imprimir/abc123");
+    expect(calls).toEqual([{ method: "POST", path: "/api/v2/me/shipment/print", body: { mode: "private", orders: [ORDER] } }]);
+  });
+
+  test.each(["https://evil.example/x", "https://melhorenvio.com.br.evil.example/x", "http://melhorenvio.com.br/x", "lixo"])(
+    "never redirects to %s",
+    async (url) => {
+      print(200, { url });
+      await expect(documentsUrl(ORDER)).rejects.toMatchObject({ status: 502 });
+    },
+  );
+
+  test("the API's refusal is shown", async () => {
+    print(422, { message: "O envio precisa estar gerado." });
+    await expect(documentsUrl(ORDER)).rejects.toMatchObject({ status: 422, message: "O envio precisa estar gerado." });
+  });
+});
+
 describe("shipment listings", () => {
   const list = fixture<{ data: Record<string, unknown>[] }>("orders-list");
+
+  test("only Azul Cargo and LATAM Cargo want the waybill", async () => {
+    const data = [1, 2, 6, 9, 12].map((id) => ({ ...list.data[0], service: { name: "x", company: { id, name: "c" } } }));
+    fakeMelhorEnvio([{ method: "GET", path: /\/orders\?page=1/, reply: () => jsonResponse(200, { current_page: 1, last_page: 1, data }) }]);
+    expect((await listShipments({ page: 1 })).items.map((item) => item.waybill)).toEqual([false, false, true, true, false]);
+  });
 
   test("lists orders with what the screen needs, forwarding page and status", async () => {
     const { calls } = fakeMelhorEnvio([
@@ -573,6 +605,7 @@ describe("shipment listings", () => {
       generated: false,
       fromApp: true,
       saleNumber: 1001,
+      waybill: false,
     });
   });
 

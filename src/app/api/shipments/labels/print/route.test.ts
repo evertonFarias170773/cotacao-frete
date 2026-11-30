@@ -53,6 +53,15 @@ describe("GET /api/shipments/labels/print", () => {
     expect((await GET(await authedRequest(`${URL}?order=../balance`))).status).toBe(400);
   });
 
+  test("documents=1 redirects to the private print page instead of the PDF", async () => {
+    fakeServers(() => jsonResponse(200, { url: "https://melhorenvio.com.br/portal/imprimir/abc123" }));
+    const response = await GET(await authedRequest(`${URL}?order=${ORDER}&documents=1`));
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("https://melhorenvio.com.br/portal/imprimir/abc123");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect((await GET(new Request(`${URL}?order=${ORDER}&documents=1`))).status).toBe(401);
+  });
+
   test("requires a session", async () => {
     expect((await GET(new Request(`${URL}?order=${ORDER}`))).status).toBe(401);
   });

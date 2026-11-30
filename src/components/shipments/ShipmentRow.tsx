@@ -17,6 +17,7 @@ export type ShipmentSummary = {
   generated: boolean;
   fromApp: boolean;
   saleNumber: number | null;
+  waybill: boolean;
 };
 
 export const STATUS_LABELS: Record<string, string> = {

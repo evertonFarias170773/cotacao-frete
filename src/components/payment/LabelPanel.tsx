@@ -6,7 +6,7 @@ import { callApi } from "@/lib/apiClient";
 import { SaleRegistration } from "../sistema/SaleRegistration";
 
 type GenerateResult = { id: string; ok: boolean; message: string };
-type LabelStatus = { id: string; status: string; generated: boolean; tracking: string | null };
+type LabelStatus = { id: string; status: string; generated: boolean; tracking: string | null; waybill: boolean };
 
 const POLL_MS = 4000;
 const GIVE_UP_MS = 2 * 60 * 1000;
@@ -96,14 +96,34 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
                   <p className="text-zinc-600 dark:text-zinc-300">
                     Pronta{label.tracking ? ` · rastreio ${label.tracking}` : ""}
                   </p>
+                  {label.waybill && (
+                    <>
+                      <a
+                        href={`/api/shipments/labels/print?order=${id}&documents=1`}
+                        target="_blank"
+                        rel="noopener"
+                        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-white transition hover:brightness-110"
+                      >
+                        <Printer className="h-4 w-4" aria-hidden />
+                        Imprimir etiqueta + minuta
+                      </a>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        A minuta abre no Melhor Envio (entre na conta, se pedir). Deixe &ldquo;Minutas&rdquo; marcado e imprima em A4.
+                      </p>
+                    </>
+                  )}
                   <a
                     href={`/api/shipments/labels/print?order=${id}`}
                     target="_blank"
                     rel="noopener"
-                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-white transition hover:brightness-110"
+                    className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition ${
+                      label.waybill
+                        ? "border border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                        : "bg-accent text-white hover:brightness-110"
+                    }`}
                   >
                     <Printer className="h-4 w-4" aria-hidden />
-                    Imprimir etiqueta
+                    {label.waybill ? "Só a etiqueta" : "Imprimir etiqueta"}
                   </a>
                   {saleNumber !== undefined && (
                     <SaleRegistration order={id} sale={saleNumber} status={label.status} tracking={label.tracking} linked={saleLinked} />

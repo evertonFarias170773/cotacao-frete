@@ -30,7 +30,7 @@ describe("/api/shipments/labels", () => {
       { method: "GET", path: /\/orders\//, reply: () => jsonResponse(200, { id: A, status: "released", generated_at: null }) },
     ]);
     const response = await GET(await authedRequest(`${URL}?orders=${A}`));
-    expect(await response.json()).toEqual({ labels: [{ id: A, status: "released", generated: false, tracking: null }] });
+    expect(await response.json()).toEqual({ labels: [{ id: A, status: "released", generated: false, tracking: null, waybill: false }] });
   });
 
   test("GET refuses anything that is not an order id", async () => {

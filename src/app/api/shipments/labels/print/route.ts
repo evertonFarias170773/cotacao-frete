@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { QuoteError } from "@/lib/errors";
 import { requireSession } from "@/lib/requireSession";
-import { labelFile } from "@/lib/shipments";
+import { documentsUrl, labelFile } from "@/lib/shipments";
 
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
@@ -12,15 +12,23 @@ function errorPage(status: number, message: string): Response {
   return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
-/** GET ?order=<id> — the label PDF, downloaded by the server and served only to logged-in users. */
+/**
+ * GET ?order=<id> — the label PDF, downloaded by the server and served only to logged-in users.
+ * With &documents=1, redirects to Melhor Envio's private print page (label, DANFE and waybill).
+ */
 export async function GET(request: Request) {
   const denied = await requireSession(request);
   if (denied) return denied;
 
-  const order = z.uuid().safeParse(new URL(request.url).searchParams.get("order"));
+  const params = new URL(request.url).searchParams;
+  const order = z.uuid().safeParse(params.get("order"));
   if (!order.success) return errorPage(400, "Envio inválido.");
 
   try {
+    if (params.get("documents") === "1") {
+      const headers = { Location: await documentsUrl(order.data), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
+      return new Response(null, { status: 303, headers });
+    }
     const file = await labelFile(order.data);
     return new Response(file.bytes, {
       headers: {

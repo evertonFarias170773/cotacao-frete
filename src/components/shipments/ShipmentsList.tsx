@@ -257,9 +257,21 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {item.generated && item.status !== "canceled" ? (
-                      <a href={`/api/shipments/labels/print?order=${item.id}`} target="_blank" rel="noopener" className={actionButton}>
-                        <Printer className="h-4 w-4" aria-hidden /> Imprimir
-                      </a>
+                      <>
+                        {item.waybill && (
+                          <a href={`/api/shipments/labels/print?order=${item.id}&documents=1`} target="_blank" rel="noopener" className={actionButton}>
+                            <Printer className="h-4 w-4" aria-hidden /> Imprimir etiqueta + minuta
+                          </a>
+                        )}
+                        <a href={`/api/shipments/labels/print?order=${item.id}`} target="_blank" rel="noopener" className={actionButton}>
+                          <Printer className="h-4 w-4" aria-hidden /> {item.waybill ? "Só a etiqueta" : "Imprimir"}
+                        </a>
+                        {item.waybill && (
+                          <p className="basis-full text-xs text-zinc-500 dark:text-zinc-400">
+                            A minuta abre no Melhor Envio (entre na conta, se pedir). Deixe &ldquo;Minutas&rdquo; marcado e imprima em A4.
+                          </p>
+                        )}
+                      </>
                     ) : item.paid && item.status === "released" ? (
                       <button type="button" className={actionButton} onClick={() => setAction({ kind: "label", id: item.id })}>
                         Gerar etiqueta

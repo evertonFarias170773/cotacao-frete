@@ -160,6 +160,15 @@ async function cartPrices(ids: string[]): Promise<Map<string, number>> {
   return prices;
 }
 
+const companySchema = z.looseObject({ id: z.coerce.number().nullish(), name: z.string().nullish() });
+
+/**
+ * Carriers that want a waybill ("minuta") with the label: LATAM Cargo (6) and Azul Cargo (9), the
+ * same list as Melhor Envio's own print page (checked Nov 2026).
+ */
+const WAYBILL_COMPANIES = new Set([6, 9]);
+const needsWaybill = (companyId: number | null | undefined) => WAYBILL_COMPANIES.has(companyId ?? 0);
+
 const orderSchema = z.looseObject({
   id: z.string(),
   status: z.string().nullish(),
@@ -170,7 +179,7 @@ const orderSchema = z.looseObject({
   generated_at: z.string().nullish(),
   tags: z.array(z.looseObject({ tag: z.string().nullish() })).nullish(),
   service: z
-    .looseObject({ name: z.string().nullish(), company: z.looseObject({ name: z.string().nullish() }).nullish() })
+    .looseObject({ name: z.string().nullish(), company: companySchema.nullish() })
     .nullish(),
   invoice: z.looseObject({ key: z.string().nullish() }).nullish(),
 });
@@ -350,7 +359,7 @@ export async function generateLabels(ids: string[]): Promise<GenerateResult[]> {
 
 const ALREADY_QUEUED = /sendo processado|já (foi|está) gerad|already (being )?(processed|generated)/i;
 
-export type LabelStatus = { id: string; status: string; generated: boolean; tracking: string | null };
+export type LabelStatus = { id: string; status: string; generated: boolean; tracking: string | null; waybill: boolean };
 
 const GENERATED_STATUSES = new Set(["generated", "posted", "received", "delivered", "undelivered"]);
 
@@ -361,6 +370,7 @@ export async function labelsStatus(ids: string[]): Promise<LabelStatus[]> {
     status: order.status ?? "",
     generated: Boolean(order.generated_at) || GENERATED_STATUSES.has(order.status ?? ""),
     tracking: order.tracking ?? order.self_tracking ?? null,
+    waybill: needsWaybill(order.service?.company?.id),
   }));
 }
 
@@ -445,6 +455,24 @@ export async function labelFile(orderId: string): Promise<LabelFile> {
   return { bytes: await file.arrayBuffer(), contentType: "application/pdf" };
 }
 
+/**
+ * Melhor Envio's print page for one order: label, DANFE and waybill on A4. The API has no waybill
+ * file, only this page builds it. The link is private (it needs the account's login), because a
+ * public one would expose the recipient's data.
+ */
+export async function documentsUrl(orderId: string): Promise<string> {
+  const response = await meRequest("POST", "/api/v2/me/shipment/print", { mode: "private", orders: [orderId] }, {
+    timeoutMessage: NO_ANSWER,
+  });
+  if (!isOk(response.status)) throw mapApiError(response.status, response.body);
+  const url = URL.parse(fileUrlFrom(response.body) ?? "");
+  // The browser is redirected there, so only Melhor Envio itself is accepted.
+  if (url?.protocol !== "https:" || !/(^|\.)melhorenvio\.com\.br$/.test(url.hostname)) {
+    throw new QuoteError(502, "O Melhor Envio não devolveu a página de documentos.");
+  }
+  return url.href;
+}
+
 /** Order statuses the listing can be filtered by (Melhor Envio values). */
 export const SHIPMENT_STATUSES = ["released", "generated", "posted", "delivered", "canceled", "undelivered"] as const;
 export type ShipmentStatusFilter = (typeof SHIPMENT_STATUSES)[number];
@@ -465,6 +493,8 @@ export type ShipmentSummary = {
   fromApp: boolean;
   /** Sale of the management system this order belongs to (tag "Venda N"). */
   saleNumber: number | null;
+  /** The carrier wants a waybill printed along with the label. */
+  waybill: boolean;
 };
 
 const listedOrderSchema = z.looseObject({
@@ -479,7 +509,7 @@ const listedOrderSchema = z.looseObject({
   generated_at: z.string().nullish(),
   to: z.looseObject({ name: z.string().nullish(), city: z.string().nullish(), state_abbr: z.string().nullish() }).nullish(),
   service: z
-    .looseObject({ name: z.string().nullish(), company: z.looseObject({ name: z.string().nullish() }).nullish() })
+    .looseObject({ name: z.string().nullish(), company: companySchema.nullish() })
     .nullish(),
   tags: z.array(z.looseObject({ tag: z.string().nullish() })).nullish(),
   invoice: z.looseObject({ key: z.string().nullish() }).nullish(),
@@ -508,6 +538,7 @@ function toSummary(order: z.output<typeof listedOrderSchema>): ShipmentSummary {
     generated: Boolean(order.generated_at) || GENERATED_STATUSES.has(status),
     fromApp: Boolean(order.tags?.some((tag) => tag.tag === APP_TAG)),
     saleNumber: saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag)),
+    waybill: needsWaybill(order.service?.company?.id),
   };
 }
 
