@@ -111,6 +111,9 @@ export const saleResponseSchema = z.looseObject({
   envios: z.array(labelSchema).nullish(),
 });
 
+/** Only the labels of the same answer, when nothing else of the sale matters. */
+export const saleLabelsSchema = saleResponseSchema.pick({ numero: true, envios: true });
+
 export type SaleResponse = z.output<typeof saleResponseSchema>;
 
 /* ------------------------------------------------------------------ the sale on screen */

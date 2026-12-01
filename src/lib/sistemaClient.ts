@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { QuoteError } from "./errors";
 import { mockSistemaFetch } from "./sistemaMock";
-import { saleResponseSchema, toSistemaSale, type LabelRecord, type SistemaSale } from "./sistema";
+import { saleLabelsSchema, saleResponseSchema, toSistemaSale, type LabelRecord, type SistemaSale } from "./sistema";
 
 const TIMEOUT_MS = 15_000;
 
@@ -44,10 +44,10 @@ function logFailure(sale: number, reason: string) {
 
 type Reply = { status: number; body: unknown };
 
-async function call(config: Config, path: string, init: { method: "GET" | "POST"; body?: unknown }): Promise<Reply | null> {
+async function call(config: Config, path: string, init: { method: "GET" | "POST"; body?: unknown; timeoutMs?: number }): Promise<Reply | null> {
   if (config.mock) return mockSistemaFetch(init.method, path, init.body);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? TIMEOUT_MS);
   try {
     const response = await fetch(`${config.url}${path}`, {
       method: init.method,
@@ -123,6 +123,34 @@ export async function fetchSale(number: number): Promise<SistemaSale> {
     throw new QuoteError(502, SISTEMA_UNAVAILABLE);
   }
   return toSistemaSale(parsed.data);
+}
+
+/** The documents page waits at most 10 s for an answer. */
+const LABELS_TIMEOUT_MS = 8_000;
+
+export type SaleLabelIds = { kind: "labels"; ids: string[] } | { kind: "not-found" } | { kind: "no-label-freight" };
+
+/**
+ * Melhor Envio ids of the labels recorded for a sale, without the cancelled ones. Only the records:
+ * a sale that cannot be quoted (no CEP, too many boxes) still answers. A sale not approved or without
+ * an NF-e has no label to hand out.
+ */
+export async function saleLabelIds(number: number): Promise<SaleLabelIds> {
+  const config = requireConfig();
+  const reply = await call(config, `/vendas/${number}`, { method: "GET", timeoutMs: LABELS_TIMEOUT_MS });
+  const code = errorCode(reply?.body);
+  if (reply?.status === 404 && code === "NAO_ENCONTRADA") return { kind: "not-found" };
+  if (reply?.status === 409 && code === "FRETE_SEM_ETIQUETA") return { kind: "no-label-freight" };
+  if (reply?.status === 409 && (code === "SEM_NOTA" || code === "NAO_APROVADA")) return { kind: "labels", ids: [] };
+  if (!reply || reply.status < 200 || reply.status >= 300) throw failure(number, reply);
+
+  const parsed = saleLabelsSchema.safeParse(reply.body);
+  if (!parsed.success || parsed.data.numero !== number) {
+    logFailure(number, "resposta inesperada");
+    throw new QuoteError(502, SISTEMA_UNAVAILABLE);
+  }
+  const ids = (parsed.data.envios ?? []).filter((label) => label.situacao !== "cancelada").map((label) => label.melhorEnvioId);
+  return { kind: "labels", ids: [...new Set(ids)] };
 }
 
 /** At most this many NF-e keys per F3 call. */

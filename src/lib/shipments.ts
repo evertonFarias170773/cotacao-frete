@@ -516,6 +516,47 @@ export async function labelAndWaybillFile(orderId: string): Promise<LabelFile> {
   return { bytes: bytes.buffer, contentType: "application/pdf" };
 }
 
+/** A sale's label not ready to print yet (never an outage): the documents page keeps waiting. */
+export class LabelNotReadyError extends QuoteError {
+  constructor() {
+    super(404, "A etiqueta desta venda ainda não está pronta.");
+    this.name = "LabelNotReadyError";
+  }
+}
+
+/**
+ * Every label of these orders in one PDF, each Azul/LATAM one followed by its waybill. Cancelled
+ * orders are left out (Melhor Envio may know of a cancellation before the system does). All or
+ * nothing: one label still missing means the sale is not ready. Read-only on Melhor Envio.
+ */
+export async function labelsPdf(ids: string[]): Promise<Uint8Array<ArrayBuffer>> {
+  const orders = (await Promise.all(ids.map(getOrder))).filter((order) => order.status !== "canceled");
+  if (orders.length === 0) throw new LabelNotReadyError();
+
+  const files = await Promise.all(
+    orders.map(async (order) => {
+      try {
+        return await (needsWaybill(order.service?.company?.id) ? labelAndWaybillFile(order.id) : labelFile(order.id));
+      } catch (error) {
+        if (!(error instanceof QuoteError)) throw error;
+        const generated = Boolean(order.generated_at) || GENERATED_STATUSES.has(order.status ?? "");
+        // No tracking code for the waybill, or Melhor Envio refused a label it has not generated yet.
+        if (error.status === 409 || (error.status === 422 && !generated)) throw new LabelNotReadyError();
+        throw error;
+      }
+    }),
+  );
+
+  const { PDFDocument } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  pdf.setTitle("Etiquetas");
+  for (const file of files) {
+    const source = await PDFDocument.load(file.bytes);
+    for (const page of await pdf.copyPages(source, source.getPageIndices())) pdf.addPage(page);
+  }
+  return new Uint8Array(await pdf.save());
+}
+
 /** Order statuses the listing can be filtered by (Melhor Envio values). */
 export const SHIPMENT_STATUSES = ["released", "generated", "posted", "delivered", "canceled", "undelivered"] as const;
 export type ShipmentStatusFilter = (typeof SHIPMENT_STATUSES)[number];
