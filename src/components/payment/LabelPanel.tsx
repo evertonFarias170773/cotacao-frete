@@ -99,7 +99,7 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
                   {label.waybill && (
                     <>
                       <a
-                        href={`/api/shipments/labels/print?order=${id}&documents=1`}
+                        href={`/api/shipments/labels/print?order=${id}&waybill=1`}
                         target="_blank"
                         rel="noopener"
                         className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-white transition hover:brightness-110"
@@ -108,7 +108,11 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
                         Imprimir etiqueta + minuta
                       </a>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        A minuta abre no Melhor Envio (entre na conta, se pedir). Deixe &ldquo;Minutas&rdquo; marcado e imprima em A4.
+                        Um PDF só, em A4, sem ajuste de escala. Se precisar,{" "}
+                        <a href={`/api/shipments/labels/print?order=${id}&documents=1`} target="_blank" rel="noopener" className="underline">
+                          Abrir no Melhor Envio
+                        </a>{" "}
+                        (pede o login da conta).
                       </p>
                     </>
                   )}

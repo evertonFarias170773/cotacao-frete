@@ -1,5 +1,7 @@
+import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeMelhorEnvio, fixture, jsonResponse } from "@/test/meFetch";
+import { WAYBILL_ORDER_ID, waybillOrder } from "@/test/waybillOrder";
 import { TEST_SENDERS, TEST_SENDERS_JSON } from "@/test/senders";
 import type { ContractRequest } from "./recipient";
 import { SAME_DOCUMENT_MESSAGE } from "./recipient";
@@ -12,6 +14,7 @@ import {
   cancelShipment,
   createPixForOrders,
   generateLabels,
+  labelAndWaybillFile,
   labelFile,
   labelsStatus,
   payOrders,
@@ -535,6 +538,51 @@ describe("labelFile", () => {
   test("refuses a file address that is not https", async () => {
     fakeServers(() => jsonResponse(200, "http://inseguro.example/etiqueta.pdf"));
     await expect(labelFile(ORDER)).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe("labelAndWaybillFile", () => {
+  const PNG = new Uint8Array([0x89, 0x50]);
+  async function fakeServers(order: object) {
+    const label = await PDFDocument.create();
+    label.addPage([283, 425]);
+    const bytes = new Uint8Array(await label.save());
+    const seen: { url: string; authorization: string | null }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        seen.push({ url, authorization: new Headers(init.headers).get("Authorization") });
+        if (url.includes("/me/orders/")) return jsonResponse(200, order);
+        if (url.includes("/imprimir/pdf/")) return jsonResponse(200, "https://s3.example.com/etiqueta.pdf");
+        return url.endsWith(".png") ? new Response(PNG) : new Response(bytes, { headers: { "Content-Type": "application/pdf" } });
+      }),
+    );
+    return seen;
+  }
+  const withPicture = (picture: string) => {
+    const order = waybillOrder("azul");
+    return { ...order, service: { ...order.service, company: { ...order.service.company, picture } } };
+  };
+
+  test("the logo comes only from Melhor Envio, without the token", async () => {
+    const logo = "https://www.melhorenvio.com.br/images/azul.png";
+    const seen = await fakeServers(withPicture(logo));
+    await labelAndWaybillFile(WAYBILL_ORDER_ID);
+    expect(seen.find((call) => call.url === logo)).toEqual({ url: logo, authorization: null });
+
+    const other = await fakeServers(withPicture("https://evil.example/azul.png"));
+    await labelAndWaybillFile(WAYBILL_ORDER_ID);
+    expect(other.some((call) => call.url.includes("evil"))).toBe(false);
+  });
+
+  test("refuses other carriers and orders without the carrier's code", async () => {
+    const order = waybillOrder("azul");
+    await fakeServers({ ...order, service: { ...order.service, company: { id: 1, name: "Correios" } } });
+    await expect(labelAndWaybillFile(WAYBILL_ORDER_ID)).rejects.toMatchObject({ status: 422 });
+    await fakeServers({ ...order, tracking: null });
+    await expect(labelAndWaybillFile(WAYBILL_ORDER_ID)).rejects.toMatchObject({ status: 409 });
+    await fakeServers({ ...order, volumes: [] });
+    await expect(labelAndWaybillFile(WAYBILL_ORDER_ID)).rejects.toMatchObject({ status: 502 });
   });
 });
 

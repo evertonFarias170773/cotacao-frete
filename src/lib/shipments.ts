@@ -467,10 +467,53 @@ export async function documentsUrl(orderId: string): Promise<string> {
   if (!isOk(response.status)) throw mapApiError(response.status, response.body);
   const url = URL.parse(fileUrlFrom(response.body) ?? "");
   // The browser is redirected there, so only Melhor Envio itself is accepted.
-  if (url?.protocol !== "https:" || !/(^|\.)melhorenvio\.com\.br$/.test(url.hostname)) {
+  if (!isMelhorEnvio(url)) {
     throw new QuoteError(502, "O Melhor Envio não devolveu a página de documentos.");
   }
   return url.href;
+}
+
+/** Only Melhor Envio's own hosts are ever asked for an image or redirected to. */
+const isMelhorEnvio = (url: URL | null): url is URL =>
+  url?.protocol === "https:" && /(^|\.)melhorenvio\.com\.br$/.test(url.hostname);
+
+/** The carrier's logo the order points to; null (the name is written instead) when it is not available. */
+async function carrierLogo(picture: string): Promise<Uint8Array | null> {
+  const url = URL.parse(picture);
+  if (!isMelhorEnvio(url)) return null;
+  try {
+    const response = await fetch(url.href, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(4_000) });
+    return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Label and waybill of one Azul Cargo or LATAM Cargo order in a single A4 PDF. */
+export async function labelAndWaybillFile(orderId: string): Promise<LabelFile> {
+  // Loaded on demand: the PDF and barcode libraries are heavy and only this needs them.
+  const { hasWaybillCode, labelWithWaybill, waybillOrderSchema } = await import("./waybill");
+  const response = await meRequest("GET", `/api/v2/me/orders/${encodeURIComponent(orderId)}`, undefined, {
+    timeoutMessage: NO_ANSWER,
+  });
+  if (!isOk(response.status)) throw mapApiError(response.status, response.body);
+  const parsed = waybillOrderSchema.safeParse(response.body);
+  if (!parsed.success) throw new QuoteError(502, "O Melhor Envio não devolveu os dados da minuta deste envio.");
+  const order = parsed.data;
+  if (!needsWaybill(order.service.company.id)) throw new QuoteError(422, "Este envio não usa minuta.");
+  if (!hasWaybillCode(order)) {
+    throw new QuoteError(409, "O envio ainda não tem o código de rastreio que vai na minuta. Tente de novo em instantes.");
+  }
+  const [label, logo] = await Promise.all([labelFile(orderId), carrierLogo(order.service.company.picture)]);
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    bytes = await labelWithWaybill({ order, label: label.bytes, logo });
+  } catch (error) {
+    // Only the kind of failure: the message could quote the recipient's data.
+    console.error("[waybill] could not be drawn", error instanceof Error ? error.name : "unknown");
+    throw new QuoteError(502, "Não foi possível montar a minuta deste envio.");
+  }
+  return { bytes: bytes.buffer, contentType: "application/pdf" };
 }
 
 /** Order statuses the listing can be filtered by (Melhor Envio values). */

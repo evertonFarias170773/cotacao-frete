@@ -259,7 +259,7 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
                     {item.generated && item.status !== "canceled" ? (
                       <>
                         {item.waybill && (
-                          <a href={`/api/shipments/labels/print?order=${item.id}&documents=1`} target="_blank" rel="noopener" className={actionButton}>
+                          <a href={`/api/shipments/labels/print?order=${item.id}&waybill=1`} target="_blank" rel="noopener" className={actionButton}>
                             <Printer className="h-4 w-4" aria-hidden /> Imprimir etiqueta + minuta
                           </a>
                         )}
@@ -268,7 +268,11 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
                         </a>
                         {item.waybill && (
                           <p className="basis-full text-xs text-zinc-500 dark:text-zinc-400">
-                            A minuta abre no Melhor Envio (entre na conta, se pedir). Deixe &ldquo;Minutas&rdquo; marcado e imprima em A4.
+                            Um PDF só, em A4, sem ajuste de escala. Se precisar,{" "}
+                            <a href={`/api/shipments/labels/print?order=${item.id}&documents=1`} target="_blank" rel="noopener" className="underline">
+                              Abrir no Melhor Envio
+                            </a>{" "}
+                            (pede o login da conta).
                           </p>
                         )}
                       </>

@@ -1,6 +1,8 @@
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { jsonResponse } from "@/test/meFetch";
 import { authedRequest, useTestSession } from "@/test/session";
+import { waybillOrder } from "@/test/waybillOrder";
 import { GET } from "./route";
 
 const URL = "http://localhost/api/shipments/labels/print";
@@ -60,6 +62,39 @@ describe("GET /api/shipments/labels/print", () => {
     expect(response.headers.get("location")).toBe("https://melhorenvio.com.br/portal/imprimir/abc123");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect((await GET(new Request(`${URL}?order=${ORDER}&documents=1`))).status).toBe(401);
+  });
+
+  test("waybill=1 serves label and waybill in one PDF, read-only", async () => {
+    const label = await PDFDocument.create();
+    label.addPage([283, 425]).drawText("x", { font: await label.embedFont(StandardFonts.Helvetica) });
+    const bytes = new Uint8Array(await label.save());
+    const seen: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        seen.push(`${init.method ?? "GET"} ${url}`);
+        if (url.includes("/me/orders/")) return jsonResponse(200, { ...waybillOrder("azul"), id: ORDER });
+        if (url.includes("/imprimir/pdf/")) return jsonResponse(200, "https://s3.example.com/etiqueta.pdf");
+        return new Response(bytes, { headers: { "Content-Type": "application/pdf" } });
+      }),
+    );
+    const response = await GET(await authedRequest(`${URL}?order=${ORDER}&waybill=1`));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toBe(`inline; filename="etiqueta-minuta-${ORDER}.pdf"`);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect((await PDFDocument.load(await response.arrayBuffer())).getPageCount()).toBe(3);
+    expect(seen.sort()).toEqual([
+      `GET https://melhorenvio.com.br/api/v2/me/imprimir/pdf/${ORDER}`,
+      `GET https://melhorenvio.com.br/api/v2/me/orders/${ORDER}`,
+      "GET https://s3.example.com/etiqueta.pdf",
+    ]);
+  });
+
+  test("when the waybill fails, the page offers Melhor Envio as plan B", async () => {
+    fakeServers(() => jsonResponse(200, { ...waybillOrder("latam"), tracking: null }));
+    const response = await GET(await authedRequest(`${URL}?order=${ORDER}&waybill=1`));
+    expect(response.status).toBe(409);
+    expect(await response.text()).toContain(`href="/api/shipments/labels/print?order=${ORDER}&amp;documents=1"`);
   });
 
   test("requires a session", async () => {
