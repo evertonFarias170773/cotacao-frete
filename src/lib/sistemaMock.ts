@@ -8,6 +8,8 @@ import path from "node:path";
  *
  * - 1001: approved sale with the fictitious NF-e (src/lib/__fixtures__/nfe-ficticia.xml), Correios PAC;
  *   F3 (/notas/vendas) finds 1001 by that NF-e key and nothing else;
+ * - 1005: like 1001, but with a fictitious simples remessa to a receiver (person, CPF): nota.tipo
+ *   "remessa" and destinatario = the receiver (D-302 of the site); only by key, no XML;
  * - 1002: 409 SEM_NOTA · 1003: 409 NAO_APROVADA · 1004: 409 FRETE_SEM_ETIQUETA · anything else: 404.
  *
  * Labels recorded with POST stay in memory until the server restarts.
@@ -90,6 +92,32 @@ function keySales(body: unknown) {
   return { status: 200, body: { ok: true, vendas } };
 }
 
+/** Sale 1005: the label goes with the simples remessa and to the receiver, never to the customer (D-302). */
+async function sale1005() {
+  const sale = await sale1001();
+  return {
+    ...sale,
+    numero: 1005,
+    destinatario: {
+      nome: "Recebedor Ficticio da Silva",
+      documento: "52998224725",
+      inscricaoEstadual: null,
+      telefone: "31999990000",
+      email: null,
+      enderecoEntrega: { ...sale.destinatario.enderecoEntrega, cep: "30130010", logradouro: "Rua Ficticia", numero: "50", bairro: "Centro", cidade: "Belo Horizonte", uf: "MG", codigoIbge: "3106200" },
+    },
+    nota: {
+      tipo: "remessa",
+      numero: 777,
+      serie: 1,
+      chave: "43261246867029000176550010000007771000007774",
+      valorTotalCentavos: 121500,
+      autorizadaEm: "2026-12-16T13:00:00.000Z",
+      xml: null,
+    },
+  };
+}
+
 export async function mockSistemaFetch(method: "GET" | "POST", url: string, body: unknown) {
   if (url === "/notas/vendas") return method === "POST" ? keySales(body) : fail(405, "METODO", "Método não aceito.");
   const match = /^\/vendas\/(\d{1,9})(\/envio)?$/.exec(url);
@@ -97,9 +125,11 @@ export async function mockSistemaFetch(method: "GET" | "POST", url: string, body
   if (number === 1002) return fail(409, "SEM_NOTA", "A venda não tem NF-e de produção autorizada.");
   if (number === 1003) return fail(409, "NAO_APROVADA", "A venda não está aprovada.");
   if (number === 1004) return fail(409, "FRETE_SEM_ETIQUETA", "O frete desta venda é FOB ou retirada.");
-  if (number !== 1001) return fail(404, "NAO_ENCONTRADA", "Venda não encontrada.");
+  if (number === 1005 && method === "GET" && !match?.[2]) return { status: 200, body: await sale1005() };
+  if (number !== 1001 && number !== 1005) return fail(404, "NAO_ENCONTRADA", "Venda não encontrada.");
 
   if (method === "GET" && !match?.[2]) return { status: 200, body: await sale1001() };
+  // POST /envio of 1005 records like 1001 (in memory).
   if (method === "POST" && match?.[2]) {
     const record = body as Record<string, unknown>;
     const id = String(record.melhorEnvioId);

@@ -276,6 +276,7 @@ export function ContractDialog({ option, quote, vibe = null, sale = null, onRequ
             quote={quote}
             draft={draft}
             cart={cart}
+            sale={sale}
             onBack={() => {
               discardCart();
               setStep("recipient");

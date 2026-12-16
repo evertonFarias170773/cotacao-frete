@@ -82,6 +82,8 @@ export const saleResponseSchema = z.looseObject({
   }),
   nota: z
     .looseObject({
+      /** D-302: "remessa" = simples remessa to the receiver (then destinatario is the receiver); else the sale's NF-e. */
+      tipo: text,
       numero: z.union([z.number(), z.string()]).nullish(),
       serie: z.union([z.number(), z.string()]).nullish(),
       chave: text,
@@ -129,6 +131,22 @@ export type SaleFreight = {
   days: number | null;
 };
 
+export type InvoiceKind = "venda" | "remessa";
+
+/** "NF de simples remessa nº 12" or "NF de venda nº 34": what the screens call the note of the label. */
+export const invoiceName = (kind: InvoiceKind, number: string) =>
+  `${kind === "remessa" ? "NF de simples remessa" : "NF de venda"}${number ? ` nº ${number}` : ""}`;
+
+/** "CPF 123.456.789-09" / "CNPJ 12.345.678/0001-90", for checking the recipient before paying. */
+export function documentName(document: string): string {
+  const digits = document.toUpperCase().replace(/[^0-9A-Z]/g, "");
+  if (digits.length === 11) return `CPF ${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+  if (digits.length === 14) {
+    return `CNPJ ${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12)}`;
+  }
+  return digits;
+}
+
 /** A label the system already has for this sale. */
 export type SaleLabel = { id: string; carrier: string; service: string; price: number | null; tracking: string; status: string };
 
@@ -146,6 +164,8 @@ export type SistemaSale = {
   /** Access key from the system, used when the XML cannot be. */
   invoiceKey: string;
   invoiceNumber: string;
+  /** Which note goes on the label: the sale's NF-e, or the simples remessa to a receiver (person). */
+  invoiceKind: InvoiceKind;
   chosen: SaleFreight | null;
   labels: SaleLabel[];
   warnings: string[];
@@ -276,6 +296,7 @@ export function toSistemaSale(response: SaleResponse): SistemaSale {
     invoice,
     invoiceKey: invoice?.nfe.key ?? invoiceKey,
     invoiceNumber: invoice?.nfe.number ?? (note?.numero === null || note?.numero === undefined ? "" : String(note.numero)),
+    invoiceKind: note?.tipo === "remessa" ? "remessa" : "venda",
     chosen,
     labels: (response.envios ?? []).map((label) => ({
       id: label.melhorEnvioId,

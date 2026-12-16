@@ -4,7 +4,7 @@ import { ClipboardList, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { callApi } from "@/lib/apiClient";
 import { formatCep, formatCurrency, formatKg, onlyDigits } from "@/lib/format";
-import { activeLabels, freightName, type SistemaSale } from "@/lib/sistema";
+import { activeLabels, documentName, freightName, invoiceName, type SistemaSale } from "@/lib/sistema";
 
 type Props = {
   sale: SistemaSale | null;
@@ -138,10 +138,17 @@ export function SalePanel({ sale, initialNumber, disabled, onLoad, onClear }: Pr
             )}
           </div>
 
-          {sale.invoice && (
-            <p className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-fg">
-              NF-e nº {sale.invoice.nfe.number} carregada da venda: vai junto na etiqueta.
-            </p>
+          {(sale.invoice || sale.invoiceKey) && (
+            <div className="space-y-0.5 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-fg" data-testid="sale-invoice">
+              <p>
+                <span className="font-semibold">{invoiceName(sale.invoiceKind, sale.invoice?.nfe.number ?? sale.invoiceNumber)}</span>{" "}
+                {sale.invoice ? "carregada da venda" : "pela chave"}: vai junto na etiqueta.
+              </p>
+              <p className="text-xs">
+                Destinatário{sale.invoiceKind === "remessa" ? " (recebedor)" : ""}: {sale.recipient.name}
+                {sale.recipient.document ? ` · ${documentName(sale.recipient.document)}` : ""}
+              </p>
+            </div>
           )}
 
           {existing.length > 0 && (

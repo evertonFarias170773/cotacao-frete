@@ -3,6 +3,7 @@
 import { AlertTriangle } from "lucide-react";
 import { formatCep, formatCurrency, formatDeliveryRange } from "@/lib/format";
 import { priceChangeMessage } from "@/lib/priceChange";
+import { documentName, invoiceName, type SistemaSale } from "@/lib/sistema";
 import type { QuoteRequest } from "@/lib/schemas";
 import type { QuoteOption } from "@/lib/types";
 import type { CartResult, ContractDraft } from "./types";
@@ -13,20 +14,26 @@ type Props = {
   quote: QuoteRequest;
   draft: ContractDraft;
   cart: CartResult;
+  /** The sale of the system, when the label is for one: names the note (sale or simples remessa). */
+  sale?: SistemaSale | null;
   onBack: () => void;
   onNext: () => void;
 };
 
-export function ReviewStep({ option, quote, draft, cart, onBack, onNext }: Props) {
+export function ReviewStep({ option, quote, draft, cart, sale = null, onBack, onNext }: Props) {
   const volumes = quote.volumes.reduce((total, volume) => total + volume.quantity, 0);
   const change = priceChangeMessage(option.price, cart.total);
   const { recipient, content } = draft;
   // Invoice checks from the XML (value) and from the server (issuer), shown before paying.
   const warnings = [...(draft.nfe?.warnings ?? []), ...(cart.warnings ?? [])];
+  // Only the sale's own note gets its name: another XML or key chosen on screen is just an NF-e.
+  const saleNote = sale && content.kind === "invoice" && content.key !== "" && content.key === sale.invoiceKey ? sale : null;
   const contentLabel =
     content.kind === "declaration"
       ? `Declaração: ${content.description}`
-      : draft.source === "xml" && draft.nfe
+      : saleNote
+        ? invoiceName(saleNote.invoiceKind, draft.nfe?.number ?? saleNote.invoiceNumber)
+        : draft.source === "xml" && draft.nfe
         ? `NF-e nº ${draft.nfe.number}`
         : "Nota fiscal (NF-e)";
 
@@ -62,14 +69,18 @@ export function ReviewStep({ option, quote, draft, cart, onBack, onNext }: Props
           "Destinatário",
           <span className="block">
             {recipient.name}
+            {saleNote?.invoiceKind === "remessa" && (
+              <span className="block text-xs font-normal text-zinc-500 dark:text-zinc-400">Recebedor da simples remessa</span>
+            )}
             <span className="block text-xs font-normal text-zinc-500 dark:text-zinc-400">
+              {recipient.document ? `${documentName(recipient.document)} · ` : ""}
               {recipient.address}, {recipient.number}
               {recipient.complement ? ` ${recipient.complement}` : ""} · {recipient.district} · {recipient.city}/
               {recipient.stateAbbr.toUpperCase()} · {formatCep(quote.destinationCep)}
             </span>
           </span>,
         )}
-        {row("Conteúdo", contentLabel)}
+        {row(saleNote ? "Nota fiscal" : "Conteúdo", contentLabel)}
         {draft.agencyName && row("Agência", draft.agencyName)}
         {row("Preço confirmado", <span className="text-lg font-bold">{formatCurrency(cart.total)}</span>)}
       </dl>
