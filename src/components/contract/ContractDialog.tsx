@@ -11,9 +11,11 @@ import { isValidNfeKey } from "@/lib/nfe";
 import { compareNfeWithQuote } from "@/lib/nfeChecks";
 import { recipientFromNfe, type RecipientInput } from "@/lib/recipient";
 import type { SistemaSale } from "@/lib/sistema";
+import type { Requote } from "@/lib/requote";
 import { compareNfeWithVibe, type LoadedNfe, type VibeSelection } from "@/lib/vibe";
 import type { AgencyChoice } from "./AgencyPicker";
 import { DocumentStep, type DocumentResult } from "./DocumentStep";
+import type { ChargedFreight } from "./RequotePanel";
 import { RecipientStep } from "./RecipientStep";
 import { ReviewStep } from "./ReviewStep";
 import { StepShell } from "./StepShell";
@@ -39,8 +41,6 @@ type Props = {
   vibe?: VibeSelection | null;
   /** Sale of the management system on the quote screen, with its NF-e. */
   sale?: SistemaSale | null;
-  /** Closes the contract and redoes the quote with an invoice whose CEP differs. */
-  onRequoteWithInvoice?: (invoice: LoadedNfe) => void;
   onClose: () => void;
 };
 
@@ -72,9 +72,21 @@ function withSaleData(fromXml: RecipientInput, fromSale: RecipientInput): Recipi
   return merged;
 }
 
+/** What the XML leaves empty (phone, often) comes from the sale; the address is the invoice's alone. */
+function withSaleContact(fromXml: RecipientInput, fromSale: RecipientInput): RecipientInput {
+  return { ...fromXml, phone: fromXml.phone.trim() || fromSale.phone, email: fromXml.email?.trim() || fromSale.email };
+}
+
+/** The sale's XML when its CEP differs from the quote: the document step shows it with the requote. */
+function mismatchedSaleInvoice(sale: SistemaSale | null, destinationCep: string, declaredValue: number): LoadedNfe | undefined {
+  const invoice = sale?.invoice;
+  if (!invoice) return undefined;
+  return compareNfeWithQuote(invoice.nfe, { destinationCep, declaredValue }).blocking ? invoice : undefined;
+}
+
 /**
- * The sale's NF-e as if its XML had been imported, with the same checks. When the XML cannot go
- * (missing, or a CEP other than the delivery's), the note goes by its key.
+ * The sale's NF-e as if its XML had been imported, with the same checks. A CEP other than the
+ * quoted one is shown in the document step, to quote again; without the XML the note goes by its key.
  */
 function saleDraft(sale: SistemaSale, destinationCep: string, declaredValue: number): ContractDraft {
   const invoice = sale.invoice;
@@ -87,17 +99,29 @@ function saleDraft(sale: SistemaSale, destinationCep: string, declaredValue: num
       nfe: { number: invoice.nfe.number, totalValue: invoice.nfe.totalValue, warnings: checks.warnings },
     };
   }
+  if (invoice && checks?.blocking) return { source: "xml", recipient: sale.recipient, content: { kind: "invoice", key: "" } };
   if (isValidNfeKey(sale.invoiceKey)) {
     return { source: "key", recipient: sale.recipient, content: { kind: "invoice", key: sale.invoiceKey } };
   }
   return { source: "xml", recipient: sale.recipient, content: { kind: "invoice", key: "" } };
 }
 
-export function ContractDialog({ option, quote, vibe = null, sale = null, onRequoteWithInvoice, onClose }: Props) {
-  const declaredValue = quote.volumes.reduce((total, volume) => total + volume.insurance * volume.quantity, 0);
+export function ContractDialog({ option: quotedOption, quote: quotedRequest, vibe = null, sale = null, onClose }: Props) {
+  const declaredValue = quotedRequest.volumes.reduce((total, volume) => total + volume.insurance * volume.quantity, 0);
+  // The service being contracted: the quote's, or the one of a new quote for the invoice's CEP.
+  const [deal, setDeal] = useState<{ option: QuoteOption; quote: QuoteRequest; requote?: Requote }>({
+    option: quotedOption,
+    quote: quotedRequest,
+  });
+  const { option, quote } = deal;
+  const [initialInvoice] = useState(() => mismatchedSaleInvoice(sale, quotedRequest.destinationCep, declaredValue));
+  const charged: ChargedFreight =
+    sale?.chosen?.price !== null && sale?.chosen?.price !== undefined
+      ? { price: sale.chosen.price, label: `cobrado na venda ${sale.number}` }
+      : { price: quotedOption.price, label: "cotação original" };
   const [step, setStep] = useState<Step>("document");
   const [draft, setDraft] = useState<ContractDraft>(() =>
-    sale ? saleDraft(sale, quote.destinationCep, declaredValue) : initialDraft(vibe, quote.destinationCep, declaredValue),
+    sale ? saleDraft(sale, quotedRequest.destinationCep, declaredValue) : initialDraft(vibe, quotedRequest.destinationCep, declaredValue),
   );
   // Changes whenever a new XML fills the recipient, so the form starts over with its data.
   const [recipientVersion, setRecipientVersion] = useState(0);
@@ -143,12 +167,17 @@ export function ContractDialog({ option, quote, vibe = null, sale = null, onRequ
   }, [busy]);
 
   function documentChosen(result: DocumentResult) {
+    // A new requote replaces the service; an XML kept from before keeps it; anything else is the quote's.
+    const keptXml = result.source === "xml" && !result.nfe;
+    if (result.requote) setDeal({ option: result.requote.option, quote: result.requote.quote, requote: result.requote.record });
+    else if (!keptXml) setDeal({ option: quotedOption, quote: quotedRequest });
+    const recipient = result.recipient && sale ? withSaleContact(result.recipient, sale.recipient) : result.recipient;
     setDraft((current) => ({
       ...current,
       source: result.source,
       content: result.content,
       nfe: result.source === "xml" ? (result.nfe ?? current.nfe) : undefined,
-      recipient: result.recipient ?? current.recipient,
+      recipient: recipient ?? current.recipient,
     }));
     if (result.recipient) setRecipientVersion((version) => version + 1);
     setStep("recipient");
@@ -170,6 +199,7 @@ export function ContractDialog({ option, quote, vibe = null, sale = null, onRequ
           agencyId: agency?.id,
           vibeOrder: vibe?.order.id,
           saleNumber: sale?.number,
+          requote: deal.requote,
         },
       });
       setCart(result);
@@ -227,19 +257,14 @@ export function ContractDialog({ option, quote, vibe = null, sale = null, onRequ
         )}
         {!existing && step === "document" && (
           <DocumentStep
-            destinationCep={quote.destinationCep}
-            companyId={option.companyId}
+            quote={quotedRequest}
+            option={quotedOption}
+            charged={charged}
+            initialInvoice={initialInvoice}
+            companyId={quotedOption.companyId}
             declaredValue={declaredValue}
             initial={{ source: draft.source, content: draft.content, nfe: draft.nfe }}
             vibe={vibe?.order}
-            onRequote={
-              vibe && onRequoteWithInvoice
-                ? (invoice) => {
-                    discardCart();
-                    onRequoteWithInvoice(invoice);
-                  }
-                : undefined
-            }
             onCancel={close}
             onNext={documentChosen}
           />
@@ -277,6 +302,7 @@ export function ContractDialog({ option, quote, vibe = null, sale = null, onRequ
             draft={draft}
             cart={cart}
             sale={sale}
+            requote={deal.requote}
             onBack={() => {
               discardCart();
               setStep("recipient");

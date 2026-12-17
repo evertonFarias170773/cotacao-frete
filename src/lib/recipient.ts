@@ -59,6 +59,17 @@ export const contractRequestSchema = z.object({
   vibeOrder: z.number().int().positive().max(999_999_999).optional(),
   /** Sale of the management system; becomes the "Venda N" tag the Envios screen reads. */
   saleNumber: z.number().int().positive().max(999_999_999).optional(),
+  /** The invoice's CEP differed from the quoted one and the contract quoted again (block 125). */
+  requote: z
+    .object({
+      quotedCep: z.string().regex(/^\d{8}$/),
+      invoiceCep: z.string().regex(/^\d{8}$/),
+      charged: z.number().nonnegative().max(100_000),
+    })
+    .optional(),
+}).refine((contract) => !contract.requote || contract.requote.invoiceCep === contract.quote.destinationCep, {
+  error: "A recotação não é do CEP deste envio. Recote para o CEP da nota.",
+  path: ["requote"],
 });
 
 export type ContractRequest = z.output<typeof contractRequestSchema>;

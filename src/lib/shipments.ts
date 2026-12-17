@@ -9,6 +9,7 @@ import { meRequest } from "./melhorEnvio";
 import { normalizeDocument } from "./documents";
 import { emitterDocumentFromKey } from "./nfe";
 import { contractBlockReason, toRecipientParty, type ContractRequest } from "./recipient";
+import { requoteFromTags, requoteTag } from "./requote";
 import { labelRecord, saleNumberFromTags, saleTag, situationFor, type LabelRecord } from "./sistema";
 import { pixTopUpFor } from "./wallet";
 
@@ -76,6 +77,7 @@ export async function addToCart(contract: ContractRequest): Promise<CartResult> 
       extraTags: [
         ...(contract.vibeOrder ? [`Vibe ${contract.vibeOrder}`] : []),
         ...(contract.saleNumber ? [saleTag(contract.saleNumber)] : []),
+        ...(contract.requote ? [requoteTag(contract.requote)] : []),
       ],
     });
   } catch (error) {
@@ -409,6 +411,7 @@ export async function saleLabelRecord(
       price: order.price ?? null,
       tracking: order.tracking ?? order.self_tracking ?? null,
       situation,
+      requote: requoteFromTags((order.tags ?? []).map((tag) => tag.tag)),
     }),
   };
 }
@@ -681,6 +684,7 @@ export async function recentSaleOrders(pages: number): Promise<SaleOrder[]> {
           price: order.price ?? null,
           tracking,
           situation,
+          requote: requoteFromTags((order.tags ?? []).map((tag) => tag.tag)),
         }),
       });
     }

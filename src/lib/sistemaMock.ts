@@ -10,6 +10,8 @@ import path from "node:path";
  *   F3 (/notas/vendas) finds 1001 by that NF-e key and nothing else;
  * - 1005: like 1001, but with a fictitious simples remessa to a receiver (person, CPF): nota.tipo
  *   "remessa" and destinatario = the receiver (D-302 of the site); only by key, no XML;
+ * - 1006: like 1001, but the delivery address of the sale (the quoted CEP, 13189-106) is not the
+ *   NF-e's (01018-020): the contract quotes again for the invoice's CEP (block 125);
  * - 1002: 409 SEM_NOTA · 1003: 409 NAO_APROVADA · 1004: 409 FRETE_SEM_ETIQUETA · anything else: 404.
  *
  * Labels recorded with POST stay in memory until the server restarts.
@@ -118,6 +120,19 @@ async function sale1005() {
   };
 }
 
+/** Sale 1006: the customer quoted one CEP and the invoice went to another (block 125). */
+async function sale1006() {
+  const sale = await sale1001();
+  return {
+    ...sale,
+    numero: 1006,
+    destinatario: {
+      ...sale.destinatario,
+      enderecoEntrega: { ...sale.destinatario.enderecoEntrega, cep: "13189106", logradouro: "Rua Ficticia", numero: "7", bairro: "Centro", cidade: "Hortolandia", uf: "SP", codigoIbge: "3519071" },
+    },
+  };
+}
+
 export async function mockSistemaFetch(method: "GET" | "POST", url: string, body: unknown) {
   if (url === "/notas/vendas") return method === "POST" ? keySales(body) : fail(405, "METODO", "Método não aceito.");
   const match = /^\/vendas\/(\d{1,9})(\/envio)?$/.exec(url);
@@ -126,10 +141,11 @@ export async function mockSistemaFetch(method: "GET" | "POST", url: string, body
   if (number === 1003) return fail(409, "NAO_APROVADA", "A venda não está aprovada.");
   if (number === 1004) return fail(409, "FRETE_SEM_ETIQUETA", "O frete desta venda é FOB ou retirada.");
   if (number === 1005 && method === "GET" && !match?.[2]) return { status: 200, body: await sale1005() };
-  if (number !== 1001 && number !== 1005) return fail(404, "NAO_ENCONTRADA", "Venda não encontrada.");
+  if (number === 1006 && method === "GET" && !match?.[2]) return { status: 200, body: await sale1006() };
+  if (number !== 1001 && number !== 1005 && number !== 1006) return fail(404, "NAO_ENCONTRADA", "Venda não encontrada.");
 
   if (method === "GET" && !match?.[2]) return { status: 200, body: await sale1001() };
-  // POST /envio of 1005 records like 1001 (in memory).
+  // POST /envio of 1005 and 1006 records like 1001 (in memory).
   if (method === "POST" && match?.[2]) {
     const record = body as Record<string, unknown>;
     const id = String(record.melhorEnvioId);

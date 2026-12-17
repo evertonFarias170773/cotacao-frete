@@ -6,6 +6,9 @@ import { formatCep, formatCurrency } from "@/lib/format";
 import { compareNfeWithQuote } from "@/lib/nfeChecks";
 import { MAX_NFE_XML_BYTES, NfeXmlError, parseNfeXml, type NfeData } from "@/lib/nfeXml";
 import { contentSchema, recipientFromNfe, type RecipientInput } from "@/lib/recipient";
+import type { Requote } from "@/lib/requote";
+import type { QuoteRequest } from "@/lib/schemas";
+import type { QuoteOption } from "@/lib/types";
 import { compareNfeWithVibe, hasDeliveryPostalCode, type LoadedNfe, type VibeOrder } from "@/lib/vibe";
 import {
   DECLARATION_INSURANCE_LIMIT,
@@ -14,6 +17,7 @@ import {
   type DocumentSource,
   type NfeSummary,
 } from "./types";
+import { RequotePanel, type ChargedFreight, type RequoteState } from "./RequotePanel";
 import { Field, StepShell } from "./StepShell";
 
 export type DocumentResult = {
@@ -22,18 +26,27 @@ export type DocumentResult = {
   nfe?: NfeSummary;
   /** Present when an XML filled the recipient. */
   recipient?: RecipientInput;
+  /** The invoice's CEP differed and the contract quoted again for it: the service to contract. */
+  requote?: RequoteChoice;
 };
 
+export type RequoteChoice = { quote: QuoteRequest; option: QuoteOption; record: Requote };
+
 type Props = {
-  destinationCep: string;
+  /** The quote the contract started from; its CEP is the one the invoice is checked against. */
+  quote: QuoteRequest;
+  /** The service chosen in that quote. */
+  option: QuoteOption;
+  /** What the customer paid for the freight, beside the new price when the contract quotes again. */
+  charged: ChargedFreight;
+  /** An invoice already loaded (the sale's XML) whose CEP differs: shown with the requote. */
+  initialInvoice?: LoadedNfe;
   /** Carrier of the chosen service, for carrier-specific hints. */
   companyId?: number;
   declaredValue: number;
   initial: { source: DocumentSource; content: ContentDraft; nfe?: NfeSummary };
   /** Vibe order on screen: the invoice is compared with it. */
   vibe?: VibeOrder;
-  /** Offered when the invoice's CEP differs from the quote: redo the quote with it. */
-  onRequote?: (invoice: LoadedNfe) => void;
   onCancel: () => void;
   onNext: (result: DocumentResult) => void;
 };
@@ -51,13 +64,20 @@ type LoadedXml = { nfe: NfeData; xml: string; blocking: string | null; warnings:
 const AZUL_COMPANY_ID = 9;
 
 export function DocumentStep(props: Props) {
-  const { destinationCep, companyId, declaredValue, initial, vibe, onRequote, onCancel, onNext } = props;
+  const { quote, option: original, charged, initialInvoice, companyId, declaredValue, initial, vibe, onCancel, onNext } = props;
+  const destinationCep = quote.destinationCep;
   const [source, setSource] = useState<DocumentSource>(initial.source);
   const [description, setDescription] = useState(
     initial.content.kind === "declaration" ? initial.content.description : DEFAULT_DESCRIPTION,
   );
   const [key, setKey] = useState(initial.source === "key" && initial.content.kind === "invoice" ? formatKey(initial.content.key) : "");
-  const [loaded, setLoaded] = useState<LoadedXml | null>(null);
+  const [loaded, setLoaded] = useState<LoadedXml | null>(() => {
+    if (!initialInvoice) return null;
+    const checks = compareNfeWithQuote(initialInvoice.nfe, { destinationCep: quote.destinationCep, declaredValue });
+    return { ...initialInvoice, blocking: checks.blocking, warnings: checks.warnings };
+  });
+  // The new quote for the invoice's CEP, made in this step when the CEPs differ.
+  const [requote, setRequote] = useState<RequoteState | null>(null);
   // An XML read earlier in this contract, kept when the user comes back to this step.
   const previousXml = initial.source === "xml" && initial.content.kind === "invoice" && initial.nfe ? initial : null;
   const [fileError, setFileError] = useState<string | null>(null);
@@ -66,6 +86,7 @@ export function DocumentStep(props: Props) {
   async function readXml(file: File | undefined) {
     setFileError(null);
     setLoaded(null);
+    setRequote(null);
     if (!file) return;
     if (file.size > MAX_NFE_XML_BYTES) {
       setFileError("Arquivo grande demais para um XML de NF-e.");
@@ -86,13 +107,17 @@ export function DocumentStep(props: Props) {
   function next() {
     setFieldError(null);
     if (source === "xml") {
-      if (loaded && !loaded.blocking) {
+      const chosen = loaded?.blocking ? requoted : null;
+      if (loaded && (!loaded.blocking || chosen)) {
         const { nfe } = loaded;
+        // Against the new quote, the value still matters (the insurance uses the quote's).
+        const warnings = chosen ? compareNfeWithQuote(nfe, { destinationCep: nfe.recipient.postalCode, declaredValue }).warnings : loaded.warnings;
         onNext({
           source,
           content: { kind: "invoice", key: nfe.key, xml: loaded.xml },
-          nfe: { number: nfe.number, totalValue: nfe.totalValue, warnings: loaded.warnings },
+          nfe: { number: nfe.number, totalValue: nfe.totalValue, warnings },
           recipient: recipientFromNfe(nfe.recipient),
+          requote: chosen ?? undefined,
         });
       } else if (!loaded && previousXml) {
         onNext({ source, content: previousXml.content, nfe: previousXml.nfe });
@@ -109,7 +134,16 @@ export function DocumentStep(props: Props) {
     onNext({ source, content });
   }
 
-  const canContinue = source !== "xml" || (loaded ? !loaded.blocking : Boolean(previousXml));
+  const requotedOption = requote?.result.available.find((item) => item.id === requote.selectedId) ?? null;
+  const requoted: RequoteChoice | null =
+    loaded && requote && requotedOption
+      ? {
+          quote: requote.request,
+          option: requotedOption,
+          record: { quotedCep: destinationCep, invoiceCep: loaded.nfe.recipient.postalCode, charged: charged.price },
+        }
+      : null;
+  const canContinue = source !== "xml" || (loaded ? !loaded.blocking || Boolean(requoted) : Boolean(previousXml));
 
   const option = (value: DocumentSource, label: string, hint: string, Icon: typeof FileText) => (
     <button
@@ -177,19 +211,20 @@ export function DocumentStep(props: Props) {
           {!loaded && previousXml && (
             <p className="text-sm text-zinc-600 dark:text-zinc-300">NF-e nº {previousXml.nfe?.number} já carregada.</p>
           )}
-          {loaded?.blocking && (
+          {loaded?.blocking && !requote && (
             <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
               {loaded.blocking}
             </p>
           )}
-          {loaded?.blocking && onRequote && hasDeliveryPostalCode(loaded.nfe) && (
-            <button
-              type="button"
-              onClick={() => onRequote({ nfe: loaded.nfe, xml: loaded.xml })}
-              className="h-11 w-full rounded-xl border border-zinc-300 px-4 text-sm font-medium transition hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              Refazer a cotação com a nota
-            </button>
+          {loaded?.blocking && hasDeliveryPostalCode(loaded.nfe) && (
+            <RequotePanel
+              quote={quote}
+              original={original}
+              invoiceCep={loaded.nfe.recipient.postalCode}
+              charged={charged}
+              state={requote}
+              onChange={setRequote}
+            />
           )}
           {loaded?.warnings.map((warning) => (
             <p key={warning} className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">

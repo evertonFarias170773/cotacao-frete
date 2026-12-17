@@ -1,3 +1,4 @@
+import { requoteRecord, type Requote, type RequoteRecord } from "./requote";
 import { z } from "zod";
 import { ORIGIN_IDS, type OriginId } from "@/config/origins";
 import { normalizeDocument } from "./documents";
@@ -241,7 +242,7 @@ export function toSistemaSale(response: SaleResponse): SistemaSale {
     postalCode = invoiceCep;
   } else if (/^\d{8}$/.test(invoiceCep) && invoiceCep !== postalCode) {
     warnings.push(
-      `O CEP da nota (${formatCep(invoiceCep)}) é diferente do CEP de entrega da venda (${formatCep(postalCode)}). A cotação usa o CEP de entrega; na etiqueta, a nota vai só pela chave.`,
+      `O CEP da nota (${formatCep(invoiceCep)}) é diferente do CEP de entrega da venda (${formatCep(postalCode)}). A cotação usa o CEP de entrega; em "Contratar envio", recote para o CEP da nota.`,
     );
   }
 
@@ -375,6 +376,8 @@ export type LabelRecord = {
   rastreio: string | null;
   linkRastreio: string | null;
   situacao: LabelSituation;
+  /** Only when the contract quoted again for the invoice's CEP (block 125). */
+  recotacao?: RequoteRecord;
 };
 
 /** Body of POST {SISTEMA_API_URL}/vendas/{numero}/envio. */
@@ -385,6 +388,7 @@ export function labelRecord(order: {
   price: number | null;
   tracking: string | null;
   situation: LabelSituation;
+  requote?: Requote | null;
 }): LabelRecord {
   const tracking = order.tracking?.trim() ?? "";
   const valid = TRACKING.test(tracking);
@@ -396,6 +400,7 @@ export function labelRecord(order: {
     rastreio: valid ? tracking : null,
     linkRastreio: valid ? `https://melhorrastreio.com.br/rastreio/${encodeURIComponent(tracking)}` : null,
     situacao: order.situation,
+    ...(order.requote ? { recotacao: requoteRecord(order.requote, order.price) } : {}),
   };
 }
 

@@ -474,10 +474,6 @@ export function Cotador({ vibeEnabled = false, sistemaEnabled = false, initialSa
           quote={quote.request}
           vibe={vibe}
           sale={sale}
-          onRequoteWithInvoice={(invoice) => {
-            setContracting(null);
-            attachVibeInvoice(invoice);
-          }}
           onClose={() => setContracting(null)}
         />
       )}

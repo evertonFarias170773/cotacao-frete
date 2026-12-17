@@ -3,6 +3,7 @@
 import { AlertTriangle } from "lucide-react";
 import { formatCep, formatCurrency, formatDeliveryRange } from "@/lib/format";
 import { priceChangeMessage } from "@/lib/priceChange";
+import { freightDifference, type Requote } from "@/lib/requote";
 import { documentName, invoiceName, type SistemaSale } from "@/lib/sistema";
 import type { QuoteRequest } from "@/lib/schemas";
 import type { QuoteOption } from "@/lib/types";
@@ -16,11 +17,13 @@ type Props = {
   cart: CartResult;
   /** The sale of the system, when the label is for one: names the note (sale or simples remessa). */
   sale?: SistemaSale | null;
+  /** Present when the contract quoted again for the invoice's CEP. */
+  requote?: Requote;
   onBack: () => void;
   onNext: () => void;
 };
 
-export function ReviewStep({ option, quote, draft, cart, sale = null, onBack, onNext }: Props) {
+export function ReviewStep({ option, quote, draft, cart, sale = null, requote, onBack, onNext }: Props) {
   const volumes = quote.volumes.reduce((total, volume) => total + volume.quantity, 0);
   const change = priceChangeMessage(option.price, cart.total);
   const { recipient, content } = draft;
@@ -82,6 +85,7 @@ export function ReviewStep({ option, quote, draft, cart, sale = null, onBack, on
         )}
         {row(saleNote ? "Nota fiscal" : "Conteúdo", contentLabel)}
         {draft.agencyName && row("Agência", draft.agencyName)}
+        {requote && row("Recotação", <RequoteSummary requote={requote} contracted={cart.total} />)}
         {row("Preço confirmado", <span className="text-lg font-bold">{formatCurrency(cart.total)}</span>)}
       </dl>
       {cart.orders.length > 1 && (
@@ -90,5 +94,26 @@ export function ReviewStep({ option, quote, draft, cart, sale = null, onBack, on
         </p>
       )}
     </StepShell>
+  );
+}
+
+/** What goes in the order about the requote: both CEPs, both prices and who pays the difference. */
+function RequoteSummary({ requote, contracted }: { requote: Requote; contracted: number }) {
+  const diff = freightDifference(requote.charged, contracted);
+  return (
+    <span className="block" data-testid="review-requote">
+      CEP {formatCep(requote.quotedCep)} → {formatCep(requote.invoiceCep)}
+      <span className="block text-xs font-normal text-zinc-500 dark:text-zinc-400">
+        Cobrado {formatCurrency(requote.charged)} · contratado {formatCurrency(contracted)}
+      </span>
+      {diff.kind === "maior" && (
+        <span className="block text-xs font-semibold text-amber-800 dark:text-amber-200">
+          Diferença de {formatCurrency(diff.difference)} a cargo da Dseg
+        </span>
+      )}
+      {diff.kind === "menor" && (
+        <span className="block text-xs font-normal text-zinc-500 dark:text-zinc-400">{formatCurrency(-diff.difference)} a menos que o cobrado</span>
+      )}
+    </span>
   );
 }
