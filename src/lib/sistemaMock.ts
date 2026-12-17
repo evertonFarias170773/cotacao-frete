@@ -11,7 +11,7 @@ import path from "node:path";
  * - 1005: like 1001, but with a fictitious simples remessa to a receiver (person, CPF): nota.tipo
  *   "remessa" and destinatario = the receiver (D-302 of the site); only by key, no XML;
  * - 1006: like 1001, but the delivery address of the sale (the quoted CEP, 13189-106) is not the
- *   NF-e's (01018-020): the contract quotes again for the invoice's CEP (block 125);
+ *   NF-e's (01018-020), no remessa: the contract asks for a simples remessa (blocks 125 and 128);
  * - 1002: 409 SEM_NOTA · 1003: 409 NAO_APROVADA · 1004: 409 FRETE_SEM_ETIQUETA · anything else: 404.
  *
  * Labels recorded with POST stay in memory until the server restarts.
@@ -120,7 +120,7 @@ async function sale1005() {
   };
 }
 
-/** Sale 1006: the customer quoted one CEP and the invoice went to another (block 125). */
+/** Sale 1006: delivery elsewhere without a simples remessa (blocks 125 and 128). */
 async function sale1006() {
   const sale = await sale1001();
   return {

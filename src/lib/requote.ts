@@ -86,3 +86,28 @@ export function requoteRecord(requote: Requote, contracted: number | null): Requ
     diferencaCentavos: paid === null ? null : paid - charged,
   };
 }
+
+/* ------------------------------------------------------------------ sales with a delivery elsewhere (block 128) */
+
+/** Shown instead of the requote when the sale's invoice is the sale's own and the delivery is elsewhere. */
+export const REMESSA_NEEDED =
+  "A entrega é em outro endereço: emita a nota de simples remessa (precisa do nome e CPF de quem recebe).";
+
+/**
+ * What the document step offers when the invoice's CEP differs from the quoted one:
+ * - "requote": quote again for the invoice's CEP (no sale, or the invoice is of the delivery address);
+ * - "emitRemessa": the sale's note is of the registration address and the delivery is elsewhere, so
+ *   the sale needs a simples remessa (whose CEP is the delivery's) — never a requote;
+ * - "useRemessa": the sale already has a simples remessa and another note was chosen: use the remessa;
+ * - "none": the remessa itself differs from the quote: the block alone, no requote.
+ */
+export type CepMismatchAction = "requote" | "emitRemessa" | "useRemessa" | "none";
+
+export function cepMismatchAction(
+  invoice: { postalCode: string; key: string },
+  sale?: { postalCode: string; invoiceKind: "venda" | "remessa"; invoiceKey: string } | null,
+): CepMismatchAction {
+  if (!sale) return "requote";
+  if (sale.invoiceKind === "remessa") return invoice.key !== sale.invoiceKey && sale.invoiceKey ? "useRemessa" : "none";
+  return invoice.postalCode !== sale.postalCode ? "emitRemessa" : "requote";
+}

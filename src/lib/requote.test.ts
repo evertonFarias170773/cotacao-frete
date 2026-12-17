@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fixture, fakeMelhorEnvio, jsonResponse } from "@/test/meFetch";
 import { TEST_SENDERS_JSON } from "@/test/senders";
@@ -5,6 +6,8 @@ import { compareNfeWithQuote } from "./nfeChecks";
 import type { NfeData } from "./nfeXml";
 import { contractRequestSchema } from "./recipient";
 import {
+  REMESSA_NEEDED,
+  cepMismatchAction,
   freightDifference,
   requoteFromTags,
   requoteRecord,
@@ -15,6 +18,8 @@ import {
 } from "./requote";
 import type { QuoteRequest } from "./schemas";
 import { APP_TAG, addToCart, saleLabelRecord } from "./shipments";
+import { saleResponseSchema, toSistemaSale } from "./sistema";
+import raw from "./__fixtures__/sistema-venda.json";
 import type { QuoteOption, QuoteResult } from "./types";
 
 /**
@@ -183,5 +188,47 @@ describe("contracting after a requote", () => {
       freteContratadoCentavos: 3180,
       diferencaCentavos: 650,
     });
+  });
+});
+
+describe("a sale with the delivery elsewhere (block 128)", () => {
+  const VENDA_KEY = "43260946867029000176550010000123451123456780";
+  const REMESSA_KEY = "43261246867029000176550010000007771000007774";
+  const sale = (invoiceKind: "venda" | "remessa", invoiceKey: string) => ({ postalCode: QUOTED_CEP, invoiceKind, invoiceKey });
+
+  test("without a sale (manual quote, Vibe) the CEP block offers the requote, as in block 125", () => {
+    expect(cepMismatchAction({ postalCode: INVOICE_CEP, key: VENDA_KEY })).toBe("requote");
+  });
+
+  test("the sale's note of the registration address, delivery elsewhere, no remessa: ask for the remessa, never requote", () => {
+    expect(cepMismatchAction({ postalCode: INVOICE_CEP, key: VENDA_KEY }, sale("venda", VENDA_KEY))).toBe("emitRemessa");
+    expect(REMESSA_NEEDED).toBe(
+      "A entrega é em outro endereço: emita a nota de simples remessa (precisa do nome e CPF de quem recebe).",
+    );
+  });
+
+  test("the note is of the delivery address but the quote went elsewhere: requote for it", () => {
+    expect(cepMismatchAction({ postalCode: QUOTED_CEP, key: VENDA_KEY }, { ...sale("venda", VENDA_KEY), postalCode: QUOTED_CEP })).toBe("requote");
+  });
+
+  test("the sale has a remessa and the sale's note was chosen: use the remessa, no requote", () => {
+    expect(cepMismatchAction({ postalCode: INVOICE_CEP, key: VENDA_KEY }, sale("remessa", REMESSA_KEY))).toBe("useRemessa");
+  });
+
+  test("the remessa itself differs from the quote: the block alone, no requote", () => {
+    expect(cepMismatchAction({ postalCode: INVOICE_CEP, key: REMESSA_KEY }, sale("remessa", REMESSA_KEY))).toBe("none");
+  });
+
+  test("the sale panel says the same: emit the remessa (venda) or check it (remessa)", () => {
+    const body = (tipo?: string) => {
+      const copy = structuredClone(raw) as typeof raw & { nota: Record<string, unknown> };
+      copy.destinatario.enderecoEntrega.cep = QUOTED_CEP;
+      (copy.nota as Record<string, unknown>).xml = readFileSync("src/lib/__fixtures__/nfe-ficticia.xml", "utf8");
+      if (tipo) copy.nota.tipo = tipo;
+      return toSistemaSale(saleResponseSchema.parse(copy)).warnings.join(" ");
+    };
+    expect(body()).toContain(REMESSA_NEEDED);
+    expect(body("remessa")).toContain("Confira a NF de simples remessa no sistema.");
+    expect(body("remessa")).not.toContain(REMESSA_NEEDED);
   });
 });

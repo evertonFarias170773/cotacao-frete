@@ -80,7 +80,7 @@ function withSaleContact(fromXml: RecipientInput, fromSale: RecipientInput): Rec
 /** The sale's XML when its CEP differs from the quote: the document step shows it with the requote. */
 function mismatchedSaleInvoice(sale: SistemaSale | null, destinationCep: string, declaredValue: number): LoadedNfe | undefined {
   const invoice = sale?.invoice;
-  if (!invoice) return undefined;
+  if (!invoice || sale?.invoiceKind === "remessa") return undefined;
   return compareNfeWithQuote(invoice.nfe, { destinationCep, declaredValue }).blocking ? invoice : undefined;
 }
 
@@ -99,7 +99,7 @@ function saleDraft(sale: SistemaSale, destinationCep: string, declaredValue: num
       nfe: { number: invoice.nfe.number, totalValue: invoice.nfe.totalValue, warnings: checks.warnings },
     };
   }
-  if (invoice && checks?.blocking) return { source: "xml", recipient: sale.recipient, content: { kind: "invoice", key: "" } };
+  if (invoice && checks?.blocking && sale.invoiceKind !== "remessa") return { source: "xml", recipient: sale.recipient, content: { kind: "invoice", key: "" } };
   if (isValidNfeKey(sale.invoiceKey)) {
     return { source: "key", recipient: sale.recipient, content: { kind: "invoice", key: sale.invoiceKey } };
   }
@@ -261,6 +261,7 @@ export function ContractDialog({ option: quotedOption, quote: quotedRequest, vib
             option={quotedOption}
             charged={charged}
             initialInvoice={initialInvoice}
+            sale={sale}
             companyId={quotedOption.companyId}
             declaredValue={declaredValue}
             initial={{ source: draft.source, content: draft.content, nfe: draft.nfe }}

@@ -6,7 +6,8 @@ import { formatCep, formatCurrency } from "@/lib/format";
 import { compareNfeWithQuote } from "@/lib/nfeChecks";
 import { MAX_NFE_XML_BYTES, NfeXmlError, parseNfeXml, type NfeData } from "@/lib/nfeXml";
 import { contentSchema, recipientFromNfe, type RecipientInput } from "@/lib/recipient";
-import type { Requote } from "@/lib/requote";
+import { REMESSA_NEEDED, cepMismatchAction, type Requote } from "@/lib/requote";
+import { invoiceName, type SistemaSale } from "@/lib/sistema";
 import type { QuoteRequest } from "@/lib/schemas";
 import type { QuoteOption } from "@/lib/types";
 import { compareNfeWithVibe, hasDeliveryPostalCode, type LoadedNfe, type VibeOrder } from "@/lib/vibe";
@@ -41,6 +42,8 @@ type Props = {
   charged: ChargedFreight;
   /** An invoice already loaded (the sale's XML) whose CEP differs: shown with the requote. */
   initialInvoice?: LoadedNfe;
+  /** Sale of the system: a delivery elsewhere asks for a simples remessa, never a requote (block 128). */
+  sale?: Pick<SistemaSale, "postalCode" | "invoiceKind" | "invoiceKey" | "invoiceNumber"> | null;
   /** Carrier of the chosen service, for carrier-specific hints. */
   companyId?: number;
   declaredValue: number;
@@ -64,7 +67,7 @@ type LoadedXml = { nfe: NfeData; xml: string; blocking: string | null; warnings:
 const AZUL_COMPANY_ID = 9;
 
 export function DocumentStep(props: Props) {
-  const { quote, option: original, charged, initialInvoice, companyId, declaredValue, initial, vibe, onCancel, onNext } = props;
+  const { quote, option: original, charged, initialInvoice, sale = null, companyId, declaredValue, initial, vibe, onCancel, onNext } = props;
   const destinationCep = quote.destinationCep;
   const [source, setSource] = useState<DocumentSource>(initial.source);
   const [description, setDescription] = useState(
@@ -143,6 +146,21 @@ export function DocumentStep(props: Props) {
           record: { quotedCep: destinationCep, invoiceCep: loaded.nfe.recipient.postalCode, charged: charged.price },
         }
       : null;
+  // With a different CEP: requote, or (sales) the simples remessa the delivery elsewhere needs.
+  const mismatch = loaded?.blocking
+    ? cepMismatchAction({ postalCode: loaded.nfe.recipient.postalCode, key: loaded.nfe.key }, sale)
+    : null;
+  const remessaName = sale ? invoiceName("remessa", sale.invoiceNumber) : "";
+
+  function switchToRemessa() {
+    if (!sale) return;
+    setSource("key");
+    setKey(formatKey(sale.invoiceKey));
+    setLoaded(null);
+    setRequote(null);
+    setFieldError(null);
+  }
+
   const canContinue = source !== "xml" || (loaded ? !loaded.blocking || Boolean(requoted) : Boolean(previousXml));
 
   const option = (value: DocumentSource, label: string, hint: string, Icon: typeof FileText) => (
@@ -212,11 +230,24 @@ export function DocumentStep(props: Props) {
             <p className="text-sm text-zinc-600 dark:text-zinc-300">NF-e nº {previousXml.nfe?.number} já carregada.</p>
           )}
           {loaded?.blocking && !requote && (
-            <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
-              {loaded.blocking}
+            <p role="alert" data-testid="cep-block" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+              {mismatch === "emitRemessa"
+                ? REMESSA_NEEDED
+                : mismatch === "useRemessa"
+                  ? `Esta venda tem a ${remessaName}: a etiqueta vai com ela, para o CEP de entrega da venda.`
+                  : loaded.blocking}
             </p>
           )}
-          {loaded?.blocking && hasDeliveryPostalCode(loaded.nfe) && (
+          {mismatch === "useRemessa" && (
+            <button
+              type="button"
+              onClick={switchToRemessa}
+              className="h-11 w-full rounded-xl bg-accent px-4 text-sm font-semibold text-white transition hover:opacity-90"
+            >
+              Usar a {remessaName}
+            </button>
+          )}
+          {loaded?.blocking && mismatch === "requote" && hasDeliveryPostalCode(loaded.nfe) && (
             <RequotePanel
               quote={quote}
               original={original}

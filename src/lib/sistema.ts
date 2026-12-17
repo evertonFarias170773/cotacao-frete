@@ -1,4 +1,4 @@
-import { requoteRecord, type Requote, type RequoteRecord } from "./requote";
+import { REMESSA_NEEDED, requoteRecord, type Requote, type RequoteRecord } from "./requote";
 import { z } from "zod";
 import { ORIGIN_IDS, type OriginId } from "@/config/origins";
 import { normalizeDocument } from "./documents";
@@ -242,7 +242,7 @@ export function toSistemaSale(response: SaleResponse): SistemaSale {
     postalCode = invoiceCep;
   } else if (/^\d{8}$/.test(invoiceCep) && invoiceCep !== postalCode) {
     warnings.push(
-      `O CEP da nota (${formatCep(invoiceCep)}) é diferente do CEP de entrega da venda (${formatCep(postalCode)}). A cotação usa o CEP de entrega; em "Contratar envio", recote para o CEP da nota.`,
+      `O CEP da nota (${formatCep(invoiceCep)}) é diferente do CEP de entrega da venda (${formatCep(postalCode)}). ${note?.tipo === "remessa" ? "Confira a NF de simples remessa no sistema." : REMESSA_NEEDED}`,
     );
   }
 

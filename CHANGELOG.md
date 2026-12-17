@@ -1,5 +1,11 @@
 # Mudanças do app de etiquetas
 
+## 17/12/2026 — entrega em outro endereço pede simples remessa, não recotação (bloco 128, adendo ao 125)
+
+- Venda com NF de simples remessa: a etiqueta usa a remessa, cujo CEP é o da entrega (bloco 114). O botão de recotar não aparece. Se outra nota for escolhida, a tela diz que a venda tem a remessa e oferece "Usar a NF de simples remessa nº X".
+- Venda cuja nota de venda é de outro CEP que o da entrega, sem remessa emitida: no lugar do botão de recotar aparece "A entrega é em outro endereço: emita a nota de simples remessa (precisa do nome e CPF de quem recebe)." O quadro da venda diz o mesmo.
+- A recotação do bloco 125 fica para a cotação sem venda (manual ou Vibe) e para a venda em que a nota é do endereço de entrega mas a cotação foi para outro CEP.
+
 ## 17/12/2026 — CEP da nota diferente do CEP cotado: recotar no próprio "Contratar envio" (bloco 125)
 
 - A trava continua: a etiqueta sai para o CEP da nota. Abaixo do aviso, o botão "Recotar para o CEP da nota (CEP)" refaz a cotação com a mesma origem, os mesmos volumes e as mesmas opções, sem sair da janela.
