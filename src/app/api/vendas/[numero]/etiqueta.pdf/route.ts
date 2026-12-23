@@ -21,7 +21,7 @@ async function withinDeadline<T>(work: Promise<T>): Promise<T> {
 export async function GET(request: Request, context: { params: Promise<{ numero: string }> }) {
   const gate = documentGate(request, (await context.params).numero);
   if ("response" in gate) return gate.response;
-  const labels = await documentLabels(gate.sale);
+  const labels = await documentLabels(gate.sale, undefined, gate.shipment);
   if ("response" in labels) return labels.response;
   if (labels.ids.length === 0) return documentError("SEM_ETIQUETA");
 
@@ -30,7 +30,7 @@ export async function GET(request: Request, context: { params: Promise<{ numero:
       headers: {
         "Content-Type": "application/pdf",
         "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": `inline; filename="etiqueta-venda-${gate.sale}.pdf"`,
+        "Content-Disposition": `inline; filename="etiqueta-venda-${gate.sale}${gate.shipment ? `-${gate.shipment}` : ""}.pdf"`,
         "Cache-Control": "no-store",
       },
     });

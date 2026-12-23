@@ -2,7 +2,7 @@ import "server-only";
 import { QuoteError } from "./errors";
 import { recentSaleOrders, type SaleOrder } from "./shipments";
 import { sameRecord } from "./sistema";
-import { KEYS_PER_CALL, fetchSale, recordLabel, salesByInvoiceKeys } from "./sistemaClient";
+import { KEYS_PER_CALL, fetchSale, invoiceKeySales, recordLabel, type KeySale } from "./sistemaClient";
 
 /** How far back the sync looks: the newest 50 shipments of the account. */
 const SYNC_PAGES = 5;
@@ -46,11 +46,11 @@ export async function syncSales(): Promise<SyncResult> {
 
   // Untagged orders: their sale comes from the NF-e key, in batches of 50 (the tag always wins).
   const keys = [...new Set(orders.filter((order) => order.sale === null).map((order) => order.invoiceKey))];
-  const byKey = new Map<string, number>();
+  const byKey = new Map<string, KeySale>();
   for (let start = 0; start < keys.length && result.notice === null; start += KEYS_PER_CALL) {
     calls++;
     try {
-      for (const [key, sale] of await salesByInvoiceKeys(keys.slice(start, start + KEYS_PER_CALL))) byKey.set(key, sale);
+      for (const [key, found] of await invoiceKeySales(keys.slice(start, start + KEYS_PER_CALL))) byKey.set(key, found);
     } catch (error) {
       result.notice = isLimit(error) ? LIMIT_NOTICE : `Envios feitos fora do app não conferidos agora: ${reasonOf(error)}`;
     }
@@ -59,8 +59,11 @@ export async function syncSales(): Promise<SyncResult> {
 
   const bySale = new Map<number, SaleOrder[]>();
   for (const order of orders) {
-    const sale = order.sale ?? byKey.get(order.invoiceKey);
-    if (sale) bySale.set(sale, [...(bySale.get(sale) ?? []), order]);
+    const found = order.sale === null ? byKey.get(order.invoiceKey) : undefined;
+    const sale = order.sale ?? found?.sale;
+    // The note of one envio of a sale with two origins: the label is recorded on that envio (D-323).
+    const placed = found?.shipment && !order.record.remessa ? { ...order, record: { ...order.record, remessa: found.shipment } } : order;
+    if (sale) bySale.set(sale, [...(bySale.get(sale) ?? []), placed]);
   }
 
   for (const [sale, saleOrders] of bySale) {

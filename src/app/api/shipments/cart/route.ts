@@ -2,6 +2,7 @@ import { contractRequestSchema } from "@/lib/recipient";
 import { requireSession } from "@/lib/requireSession";
 import { errorResponse, orderIdsSchema, parseBody } from "@/lib/routeHelpers";
 import { ExistingShipmentError, addToCart, removeFromCart } from "@/lib/shipments";
+import { checkShipmentContract } from "@/lib/sistemaClient";
 
 /** Puts an accepted quote in the Melhor Envio cart and returns the confirmed price. */
 export async function POST(request: Request) {
@@ -12,6 +13,8 @@ export async function POST(request: Request) {
   if ("response" in body) return body.response;
 
   try {
+    // One envio of a sale with two origins: its origin and its own note, checked with the system first.
+    await checkShipmentContract(body.data);
     return Response.json(await addToCart(body.data), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     // The NF-e is already in an active shipment: the screen shows it instead of contracting again.

@@ -17,6 +17,7 @@ export type ShipmentSummary = {
   generated: boolean;
   fromApp: boolean;
   saleNumber: number | null;
+  saleShipment?: string | null;
   waybill: boolean;
 };
 
@@ -60,6 +61,7 @@ export function ShipmentRow({ shipment, children }: { shipment: ShipmentSummary;
             {shipment.saleNumber !== null && (
               <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-xs text-zinc-500 dark:border-zinc-700">
                 venda {shipment.saleNumber}
+                {shipment.saleShipment ? ` · envio ${shipment.saleShipment.replace(/-/g, " ")}` : ""}
               </span>
             )}
             {shipment.fromApp && (

@@ -6,8 +6,17 @@ import { ORIGINS } from "@/config/origins";
 import { formatCep } from "@/lib/format";
 import type { QuoteFormInput } from "@/lib/schemas";
 
-/** `locked` while a Vibe order is on screen: those always leave from Porto Alegre. */
-export function OriginSelector({ locked = false }: { locked?: boolean }) {
+/**
+ * `locked` while a Vibe order is on screen (those always leave from Porto Alegre) or one envio of a sale
+ * with two origins (it leaves from its own); `lockedNote` says why.
+ */
+export function OriginSelector({
+  locked = false,
+  lockedNote = "Pedidos do Vibe saem sempre de Porto Alegre.",
+}: {
+  locked?: boolean;
+  lockedNote?: string;
+}) {
   const { control, setValue } = useFormContext<QuoteFormInput>();
   const selected = useWatch({ control, name: "originId" });
 
@@ -40,7 +49,7 @@ export function OriginSelector({ locked = false }: { locked?: boolean }) {
         })}
       </div>
       {locked && (
-        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">Pedidos do Vibe saem sempre de Porto Alegre.</p>
+        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{lockedNote}</p>
       )}
     </div>
   );

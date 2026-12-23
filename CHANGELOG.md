@@ -1,5 +1,16 @@
 # Mudanças do app de etiquetas
 
+## 23/12/2026 — venda com duas origens: uma etiqueta por envio (bloco 161; D-323 do site)
+
+- Venda com dois envios (ingressos de Santa Cruz do Sul, pulseiras de Porto Alegre): o quadro "Venda do sistema" lista os dois, cada um com origem e CEP, itens, peso, volumes, serviço cotado, nota e situação da etiqueta. O usuário escolhe um por vez ("Fazer a etiqueta deste envio"); "Trocar de envio" volta à lista, lida de novo.
+- O envio escolhido é lido com `?remessa=<id>` na F1: a cotação usa só a origem (travada), os volumes, o peso, o valor da nota, a chave e o frete daquele envio. Envio sem nota autorizada aparece com o aviso e o botão desligado.
+- A nota de um envio nunca vai na etiqueta do outro: a etapa Documento bloqueia com "Esta nota é do Envio X: não pode ir na etiqueta do Envio Y". O servidor confere de novo com o sistema antes de montar o carrinho (nota do envio, origem certa, sem declaração de conteúdo).
+- O pedido no Melhor Envio leva a etiqueta `Envio <id>` além de `Venda N`. Pagar, gerar, imprimir (com minuta), cancelar e recotar são por pedido, então cada envio segue separado; a pergunta "já tem etiqueta" olha só as do envio na tela.
+- Registro (F2): a etiqueta vai com o campo `remessa` do envio. O botão "Atualizar" e a rotina de 2 h também: pela etiqueta do pedido ou, nos envios feitos fora do app, pelo `remessa` que a F3 devolve. A tela Envios mostra "venda N · envio porto alegre".
+- PDF da página de documentos com `?remessa=<id>`: só a etiqueta e a minuta daquele envio; sem etiqueta nele, "aguardando". Numa venda de uma origem só, o PDF sai quando o único envio dela é o pedido; senão, "aguardando" (a página do Vibe pede só Porto Alegre e nunca recebe nada de Santa Cruz do Sul).
+- Venda de uma origem: tudo como antes (sem lista, sem `remessa`). Simples remessa: cada envio usa a sua, com a regra dos blocos 114 e 128.
+- Vendas fictícias 1007 (duas origens com nota) e 1008 (Santa Cruz do Sul ainda sem nota) no modo `mock`.
+
 ## 17/12/2026 — entrega em outro endereço pede simples remessa, não recotação (bloco 128, adendo ao 125)
 
 - Venda com NF de simples remessa: a etiqueta usa a remessa, cujo CEP é o da entrega (bloco 114). O botão de recotar não aparece. Se outra nota for escolhida, a tela diz que a venda tem a remessa e oferece "Usar a NF de simples remessa nº X".

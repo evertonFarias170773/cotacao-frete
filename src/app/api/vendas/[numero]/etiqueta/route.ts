@@ -4,6 +4,6 @@ import { cachedLabelIds, documentGate, documentJson, documentLabels } from "@/li
 export async function GET(request: Request, context: { params: Promise<{ numero: string }> }) {
   const gate = documentGate(request, (await context.params).numero);
   if ("response" in gate) return gate.response;
-  const labels = await documentLabels(gate.sale, cachedLabelIds);
+  const labels = await documentLabels(gate.sale, cachedLabelIds, gate.shipment);
   return "response" in labels ? labels.response : documentJson({ pronta: labels.ids.length > 0 });
 }

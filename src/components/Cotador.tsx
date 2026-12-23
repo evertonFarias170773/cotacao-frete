@@ -37,7 +37,7 @@ import {
   type VibeOrder,
   type VibeSelection,
 } from "@/lib/vibe";
-import { activeLabels, freightName, type SistemaSale } from "@/lib/sistema";
+import { activeLabels, currentShipment, freightName, hasManyShipments, shipmentName, type SistemaSale } from "@/lib/sistema";
 import { AppHeader } from "./AppHeader";
 import { ContractDialog } from "./contract/ContractDialog";
 import { PendingPaymentBanner } from "./payment/PendingPaymentBanner";
@@ -255,7 +255,10 @@ export function Cotador({ vibeEnabled = false, sistemaEnabled = false, initialSa
     const existing = sale ? activeLabels(sale) : [];
     if (sale && existing.length > 0) {
       const list = existing.map((label) => freightName(label)).join(", ");
-      const question = `A venda ${sale.number} já tem etiqueta (${list}). Contratar mais uma etiqueta, com novo pagamento?`;
+      // With two origins the labels on screen are only this envio's: the other envio never asks here.
+      const envio = currentShipment(sale);
+      const owner = envio ? `O ${shipmentName(envio)} da venda ${sale.number}` : `A venda ${sale.number}`;
+      const question = `${owner} já tem etiqueta (${list}). Contratar mais uma etiqueta, com novo pagamento?`;
       if (!window.confirm(question)) return;
     }
     setContracting(option);
@@ -353,7 +356,11 @@ export function Cotador({ vibeEnabled = false, sistemaEnabled = false, initialSa
 
           <section>
             <SectionTitle step={1}>De onde sai?</SectionTitle>
-            <OriginSelector locked={vibe !== null} />
+            {/* An envio of a sale with two origins leaves from its own origin (block 161). */}
+            <OriginSelector
+              locked={vibe !== null || (sale !== null && hasManyShipments(sale))}
+              lockedNote={vibe === null && sale !== null ? "Este envio da venda sai sempre da origem dele." : undefined}
+            />
           </section>
 
           <section>

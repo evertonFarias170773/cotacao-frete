@@ -59,6 +59,11 @@ export const contractRequestSchema = z.object({
   vibeOrder: z.number().int().positive().max(999_999_999).optional(),
   /** Sale of the management system; becomes the "Venda N" tag the Envios screen reads. */
   saleNumber: z.number().int().positive().max(999_999_999).optional(),
+  /** D-323: the envio of a sale with two origins; becomes the "Envio <id>" tag that F2 records. */
+  shipment: z
+    .string()
+    .regex(/^[a-z0-9-]{1,60}$/, { error: "Envio da venda inválido." })
+    .optional(),
   /** The invoice's CEP differed from the quoted one and the contract quoted again (block 125). */
   requote: z
     .object({

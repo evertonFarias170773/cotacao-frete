@@ -2,7 +2,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/requireSession";
 import { errorResponse, parseBody } from "@/lib/routeHelpers";
 import { saleLabelRecord } from "@/lib/shipments";
-import { recordSignature } from "@/lib/sistema";
+import { recordSignature, type SistemaSale } from "@/lib/sistema";
 import { fetchSale, recordLabel } from "@/lib/sistemaClient";
 
 const bodySchema = z.object({
@@ -12,6 +12,14 @@ const bodySchema = z.object({
   /** Sale of an order made outside the integration (no "Venda N" tag); its NF-e key must match. */
   sale: z.number().int().positive().max(999_999_999).optional(),
 });
+
+/** The notes of a sale an untagged order may carry: each envio's (two origins) or the sale's own. */
+function saleInvoices(sale: SistemaSale) {
+  const notes = sale.shipments.length > 1
+    ? sale.shipments.flatMap((item) => (item.invoice?.key ? [{ key: item.invoice.key, shipment: item.id }] : []))
+    : [];
+  return { sale: sale.number, invoices: notes.length > 0 ? notes : [{ key: sale.invoiceKey, shipment: null }] };
+}
 
 /**
  * POST /api/sistema/envios { order } — tells the management system about the label of one order.
@@ -25,7 +33,7 @@ export async function POST(request: Request) {
   if ("response" in body) return body.response;
 
   try {
-    const linked = body.data.sale ? { sale: body.data.sale, invoiceKey: (await fetchSale(body.data.sale)).invoiceKey } : undefined;
+    const linked = body.data.sale ? saleInvoices(await fetchSale(body.data.sale)) : undefined;
     const { sale, record } = await saleLabelRecord(body.data.order, body.data.canceled === true, linked);
     await recordLabel(sale, record);
     return Response.json(

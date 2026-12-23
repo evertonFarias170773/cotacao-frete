@@ -1,10 +1,20 @@
 "use client";
 
-import { ClipboardList, TriangleAlert, X } from "lucide-react";
+import { ArrowLeftRight, ClipboardList, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { callApi } from "@/lib/apiClient";
 import { formatCep, formatCurrency, formatKg, onlyDigits } from "@/lib/format";
-import { activeLabels, documentName, freightName, invoiceName, type SistemaSale } from "@/lib/sistema";
+import {
+  activeLabels,
+  currentShipment,
+  documentName,
+  freightName,
+  hasManyShipments,
+  invoiceName,
+  shipmentName,
+  type SistemaSale,
+} from "@/lib/sistema";
+import { ShipmentChoice } from "./ShipmentChoice";
 
 type Props = {
   sale: SistemaSale | null;
@@ -36,9 +46,11 @@ export function SalePanel({ sale, initialNumber, disabled, onLoad, onClear }: Pr
   const [number, setNumber] = useState(() => onlyDigits(initialNumber ?? "").slice(0, 9));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A sale with two origins (block 161): its envios, until one is chosen for the label.
+  const [choices, setChoices] = useState<SistemaSale | null>(null);
   const autoLoaded = useRef(false);
 
-  async function search(value = number) {
+  async function search(value = number, shipment?: string) {
     const digits = onlyDigits(value);
     if (!digits) {
       setError("Informe o número da venda.");
@@ -47,9 +59,16 @@ export function SalePanel({ sale, initialNumber, disabled, onLoad, onClear }: Pr
     setBusy(true);
     setError(null);
     try {
-      const { sale: loaded } = await callApi<{ sale: SistemaSale }>(`/api/sistema/vendas/${digits}`);
+      const query = shipment ? `?remessa=${encodeURIComponent(shipment)}` : "";
+      const { sale: loaded } = await callApi<{ sale: SistemaSale }>(`/api/sistema/vendas/${digits}${query}`);
       forgetLinkNumber();
-      onLoad(loaded);
+      // Two envios: one label at a time, each with only what is that envio's.
+      if (!shipment && hasManyShipments(loaded)) {
+        setChoices(loaded);
+      } else {
+        setChoices(null);
+        onLoad(loaded);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível falar com o sistema agora.");
     } finally {
@@ -71,6 +90,22 @@ export function SalePanel({ sale, initialNumber, disabled, onLoad, onClear }: Pr
 
   const boxes = sale?.boxes.reduce((total, box) => total + box.quantity, 0) ?? 0;
   const existing = sale ? activeLabels(sale) : [];
+  const envio = sale ? currentShipment(sale) : null;
+
+  function clear() {
+    setNumber("");
+    setError(null);
+    setChoices(null);
+    onClear();
+  }
+
+  /** Back to the envios of the sale, read again (the other envio may have a label by now). */
+  function otherShipment() {
+    if (!sale) return;
+    const saleNumber = String(sale.number);
+    onClear();
+    void search(saleNumber);
+  }
 
   return (
     <section className="card space-y-3 p-4" aria-labelledby="sale-title">
@@ -79,7 +114,32 @@ export function SalePanel({ sale, initialNumber, disabled, onLoad, onClear }: Pr
         Venda do sistema
       </h2>
 
-      {!sale && (
+      {!sale && choices && (
+        <div className="space-y-3" data-testid="sale-shipments">
+          <p className="text-sm">
+            <span className="font-semibold">
+              Venda {choices.number} · {choices.recipient.name}
+            </span>{" "}
+            tem {choices.shipments.length} envios, cada um com a sua nota e a sua etiqueta. Escolha um por vez.
+          </p>
+          <ul className="grid gap-2 lg:grid-cols-1">
+            {choices.shipments.map((item) => (
+              <ShipmentChoice key={item.id} shipment={item} busy={busy || disabled} onChoose={() => void search(String(choices.number), item.id)} />
+            ))}
+          </ul>
+          {error && (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              {error}
+            </p>
+          )}
+          <button type="button" onClick={clear} disabled={busy || disabled} className={SECONDARY}>
+            <X className="h-4 w-4" aria-hidden />
+            Limpar
+          </button>
+        </div>
+      )}
+
+      {!sale && !choices && (
         <>
           <p className="text-sm text-zinc-500 dark:text-zinc-400">A venda preenche a cotação e a etiqueta, com a nota fiscal.</p>
           <div className="flex gap-2">
@@ -121,6 +181,11 @@ export function SalePanel({ sale, initialNumber, disabled, onLoad, onClear }: Pr
             <p className="font-semibold">
               Venda {sale.number} · {sale.recipient.name}
             </p>
+            {envio && (
+              <p className="font-semibold text-accent-fg" data-testid="sale-shipment">
+                {shipmentName(envio)} · sai de {envio.originName}
+              </p>
+            )}
             <p className="text-zinc-600 dark:text-zinc-300">
               {sale.recipient.city}/{sale.recipient.stateAbbr} · CEP {formatCep(sale.postalCode)}
             </p>
@@ -155,7 +220,13 @@ export function SalePanel({ sale, initialNumber, disabled, onLoad, onClear }: Pr
             <div role="alert" className="space-y-1 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-200">
               <p className="flex items-center gap-1.5 font-semibold">
                 <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden />
-                {existing.length === 1 ? "Esta venda já tem etiqueta" : `Esta venda já tem ${existing.length} etiquetas`}
+                {envio
+                  ? existing.length === 1
+                    ? "Este envio já tem etiqueta"
+                    : `Este envio já tem ${existing.length} etiquetas`
+                  : existing.length === 1
+                    ? "Esta venda já tem etiqueta"
+                    : `Esta venda já tem ${existing.length} etiquetas`}
               </p>
               <ul className="list-disc space-y-0.5 pl-5 text-xs">
                 {existing.map((label) => (
@@ -176,19 +247,18 @@ export function SalePanel({ sale, initialNumber, disabled, onLoad, onClear }: Pr
             </p>
           ))}
 
-          <button
-            type="button"
-            onClick={() => {
-              setNumber("");
-              setError(null);
-              onClear();
-            }}
-            disabled={disabled}
-            className={SECONDARY}
-          >
-            <X className="h-4 w-4" aria-hidden />
-            Limpar
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {envio && (
+              <button type="button" onClick={otherShipment} disabled={disabled || busy} className={SECONDARY}>
+                <ArrowLeftRight className="h-4 w-4" aria-hidden />
+                Trocar de envio
+              </button>
+            )}
+            <button type="button" onClick={clear} disabled={disabled} className={SECONDARY}>
+              <X className="h-4 w-4" aria-hidden />
+              Limpar
+            </button>
+          </div>
         </>
       )}
     </section>

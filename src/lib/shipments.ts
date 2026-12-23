@@ -10,7 +10,7 @@ import { normalizeDocument } from "./documents";
 import { emitterDocumentFromKey } from "./nfe";
 import { contractBlockReason, toRecipientParty, type ContractRequest } from "./recipient";
 import { requoteFromTags, requoteTag } from "./requote";
-import { labelRecord, saleNumberFromTags, saleTag, situationFor, type LabelRecord } from "./sistema";
+import { labelRecord, saleNumberFromTags, saleTag, shipmentFromTags, shipmentTag, situationFor, type LabelRecord } from "./sistema";
 import { pixTopUpFor } from "./wallet";
 
 /** Tag on every order the app creates, so the shipments screen can tell them apart. */
@@ -77,6 +77,7 @@ export async function addToCart(contract: ContractRequest): Promise<CartResult> 
       extraTags: [
         ...(contract.vibeOrder ? [`Vibe ${contract.vibeOrder}`] : []),
         ...(contract.saleNumber ? [saleTag(contract.saleNumber)] : []),
+        ...(contract.saleNumber && contract.shipment ? [shipmentTag(contract.shipment)] : []),
         ...(contract.requote ? [requoteTag(contract.requote)] : []),
       ],
     });
@@ -384,18 +385,25 @@ export async function labelsStatus(ids: string[]): Promise<LabelStatus[]> {
 export async function saleLabelRecord(
   id: string,
   canceled = false,
-  /** A sale chosen on screen for an order made outside the integration: its NF-e key must be the order's. */
-  linked?: { sale: number; invoiceKey: string },
+  /**
+   * A sale chosen on screen for an order made outside the integration: the order's NF-e key must be one
+   * of the sale's notes (with two origins, each envio has its own; `shipment` is the envio of that note).
+   */
+  linked?: { sale: number; invoices: { key: string; shipment: string | null }[] },
 ): Promise<{ sale: number; record: LabelRecord }> {
   const order = await getOrder(id);
-  const tagged = saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag));
+  const tags = (order.tags ?? []).map((tag) => tag.tag);
+  const tagged = saleNumberFromTags(tags);
   let sale = tagged;
+  let shipment = tagged ? shipmentFromTags(tags) : null;
   if (!tagged && linked) {
     const key = (order.invoice?.key ?? "").replace(/\D/g, "");
-    if (!key || key !== linked.invoiceKey) {
+    const note = key ? linked.invoices.find((invoice) => invoice.key === key) : undefined;
+    if (!note) {
       throw new QuoteError(409, `Este envio não é da NF-e da venda ${linked.sale}. Nada foi registrado.`);
     }
     sale = linked.sale;
+    shipment = note.shipment;
   } else if (tagged && linked && tagged !== linked.sale) {
     throw new QuoteError(409, `Este envio é da venda ${tagged}, não da venda ${linked.sale}.`);
   }
@@ -411,7 +419,8 @@ export async function saleLabelRecord(
       price: order.price ?? null,
       tracking: order.tracking ?? order.self_tracking ?? null,
       situation,
-      requote: requoteFromTags((order.tags ?? []).map((tag) => tag.tag)),
+      requote: requoteFromTags(tags),
+      shipment,
     }),
   };
 }
@@ -580,6 +589,8 @@ export type ShipmentSummary = {
   fromApp: boolean;
   /** Sale of the management system this order belongs to (tag "Venda N"). */
   saleNumber: number | null;
+  /** Envio of a sale with two origins (tag "Envio <id>"), e.g. "porto-alegre". */
+  saleShipment?: string | null;
   /** The carrier wants a waybill printed along with the label. */
   waybill: boolean;
 };
@@ -625,6 +636,7 @@ function toSummary(order: z.output<typeof listedOrderSchema>): ShipmentSummary {
     generated: Boolean(order.generated_at) || GENERATED_STATUSES.has(status),
     fromApp: Boolean(order.tags?.some((tag) => tag.tag === APP_TAG)),
     saleNumber: saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag)),
+    saleShipment: shipmentFromTags((order.tags ?? []).map((tag) => tag.tag)),
     waybill: needsWaybill(order.service?.company?.id),
   };
 }
@@ -657,6 +669,7 @@ export type SaleOrder = {
   sale: number | null;
   /** NF-e key the order carries (44 digits), or "" — finds the sale of an untagged order (F3). */
   invoiceKey: string;
+  /** The record already says its envio ("Envio <id>" tag); an untagged order gets it from F3. */
   record: LabelRecord;
 };
 
@@ -669,7 +682,8 @@ export async function recentSaleOrders(pages: number): Promise<SaleOrder[]> {
   for (let page = 1; page <= pages; page++) {
     const data = await readListPage(`/api/v2/me/orders?page=${page}`);
     for (const order of data.data) {
-      const sale = saleNumberFromTags((order.tags ?? []).map((tag) => tag.tag));
+      const tags = (order.tags ?? []).map((tag) => tag.tag);
+      const sale = saleNumberFromTags(tags);
       const invoiceKey = (order.invoice?.key ?? "").replace(/\D/g, "");
       const tracking = order.tracking ?? order.self_tracking ?? null;
       const situation = situationFor(order.status ?? "", tracking);
@@ -684,7 +698,8 @@ export async function recentSaleOrders(pages: number): Promise<SaleOrder[]> {
           price: order.price ?? null,
           tracking,
           situation,
-          requote: requoteFromTags((order.tags ?? []).map((tag) => tag.tag)),
+          requote: requoteFromTags(tags),
+          shipment: sale ? shipmentFromTags(tags) : null,
         }),
       });
     }

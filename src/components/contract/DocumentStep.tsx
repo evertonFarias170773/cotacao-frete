@@ -7,7 +7,7 @@ import { compareNfeWithQuote } from "@/lib/nfeChecks";
 import { MAX_NFE_XML_BYTES, NfeXmlError, parseNfeXml, type NfeData } from "@/lib/nfeXml";
 import { contentSchema, recipientFromNfe, type RecipientInput } from "@/lib/recipient";
 import { REMESSA_NEEDED, cepMismatchAction, type Requote } from "@/lib/requote";
-import { invoiceName, type SistemaSale } from "@/lib/sistema";
+import { invoiceName, otherShipmentKey, type SistemaSale } from "@/lib/sistema";
 import type { QuoteRequest } from "@/lib/schemas";
 import type { QuoteOption } from "@/lib/types";
 import { compareNfeWithVibe, hasDeliveryPostalCode, type LoadedNfe, type VibeOrder } from "@/lib/vibe";
@@ -43,7 +43,7 @@ type Props = {
   /** An invoice already loaded (the sale's XML) whose CEP differs: shown with the requote. */
   initialInvoice?: LoadedNfe;
   /** Sale of the system: a delivery elsewhere asks for a simples remessa, never a requote (block 128). */
-  sale?: Pick<SistemaSale, "postalCode" | "invoiceKind" | "invoiceKey" | "invoiceNumber"> | null;
+  sale?: Pick<SistemaSale, "postalCode" | "invoiceKind" | "invoiceKey" | "invoiceNumber" | "shipment" | "shipments"> | null;
   /** Carrier of the chosen service, for carrier-specific hints. */
   companyId?: number;
   declaredValue: number;
@@ -161,7 +161,10 @@ export function DocumentStep(props: Props) {
     setFieldError(null);
   }
 
-  const canContinue = source !== "xml" || (loaded ? !loaded.blocking || Boolean(requoted) : Boolean(previousXml));
+  // Block 161: the note of the other envio of the sale never goes on this envio's label.
+  const chosenKey = source === "xml" ? (loaded?.nfe.key ?? "") : source === "key" ? key : "";
+  const foreignNote = sale?.shipments ? otherShipmentKey(sale, chosenKey) : null;
+  const canContinue = !foreignNote && (source !== "xml" || (loaded ? !loaded.blocking || Boolean(requoted) : Boolean(previousXml)));
 
   const option = (value: DocumentSource, label: string, hint: string, Icon: typeof FileText) => (
     <button
@@ -264,6 +267,12 @@ export function DocumentStep(props: Props) {
           ))}
           <p className="text-xs text-zinc-500 dark:text-zinc-400">O arquivo é lido neste aparelho e não é enviado a nenhum servidor.</p>
         </div>
+      )}
+
+      {foreignNote && (
+        <p role="alert" data-testid="shipment-note-block" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+          {foreignNote}
+        </p>
       )}
 
       {source === "key" && companyId === AZUL_COMPANY_ID && (

@@ -653,6 +653,7 @@ describe("shipment listings", () => {
       generated: false,
       fromApp: true,
       saleNumber: 1001,
+      saleShipment: null,
       waybill: false,
     });
   });
@@ -793,14 +794,14 @@ describe("saleLabelRecord", () => {
   test("an order made outside the integration is recorded in the sale chosen on screen when its NF-e is the sale's", async () => {
     const KEY = "43260946867029000176550010000123451123456780";
     stubOrder({ status: "generated", tags: [], invoice: { key: KEY } });
-    expect((await saleLabelRecord(ID, false, { sale: 8013, invoiceKey: KEY })).sale).toBe(8013);
+    expect((await saleLabelRecord(ID, false, { sale: 8013, invoices: [{ key: KEY, shipment: null }] })).sale).toBe(8013);
   });
 
   test("... and refused when the NF-e is another one, or the order is tagged with another sale", async () => {
     stubOrder({ status: "generated", tags: [], invoice: { key: "43260900000000000000550010000000011000000011" } });
-    await expect(saleLabelRecord(ID, false, { sale: 8013, invoiceKey: "43260946867029000176550010000123451123456780" })).rejects.toMatchObject({ status: 409 });
+    await expect(saleLabelRecord(ID, false, { sale: 8013, invoices: [{ key: "43260946867029000176550010000123451123456780", shipment: null }] })).rejects.toMatchObject({ status: 409 });
     stubOrder({ status: "generated" });
-    await expect(saleLabelRecord(ID, false, { sale: 8013, invoiceKey: "x" })).rejects.toMatchObject({ status: 409, message: "Este envio é da venda 1001, não da venda 8013." });
+    await expect(saleLabelRecord(ID, false, { sale: 8013, invoices: [{ key: "x", shipment: null }] })).rejects.toMatchObject({ status: 409, message: "Este envio é da venda 1001, não da venda 8013." });
   });
 
   test("an order without the sale tag is refused", async () => {

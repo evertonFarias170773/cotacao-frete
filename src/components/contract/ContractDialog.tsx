@@ -10,7 +10,7 @@ import { PaymentPanel } from "../payment/PaymentPanel";
 import { isValidNfeKey } from "@/lib/nfe";
 import { compareNfeWithQuote } from "@/lib/nfeChecks";
 import { recipientFromNfe, type RecipientInput } from "@/lib/recipient";
-import type { SistemaSale } from "@/lib/sistema";
+import { hasManyShipments, type SistemaSale } from "@/lib/sistema";
 import type { Requote } from "@/lib/requote";
 import { compareNfeWithVibe, type LoadedNfe, type VibeSelection } from "@/lib/vibe";
 import type { AgencyChoice } from "./AgencyPicker";
@@ -199,6 +199,8 @@ export function ContractDialog({ option: quotedOption, quote: quotedRequest, vib
           agencyId: agency?.id,
           vibeOrder: vibe?.order.id,
           saleNumber: sale?.number,
+          // One envio of a sale with two origins: the server checks its origin and its note (block 161).
+          shipment: sale && hasManyShipments(sale) ? (sale.shipment ?? undefined) : undefined,
           requote: deal.requote,
         },
       });

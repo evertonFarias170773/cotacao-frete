@@ -1,6 +1,6 @@
 import { REMESSA_NEEDED, requoteRecord, type Requote, type RequoteRecord } from "./requote";
 import { z } from "zod";
-import { ORIGIN_IDS, type OriginId } from "@/config/origins";
+import { ORIGINS, ORIGIN_IDS, type OriginId } from "@/config/origins";
 import { normalizeDocument } from "./documents";
 import { QuoteError } from "./errors";
 import { formatCep, onlyDigits } from "./format";
@@ -31,6 +31,21 @@ export function saleNumberFromTags(tags: (string | null | undefined)[]): number 
   for (const tag of tags) {
     const match = SALE_TAG.exec(tag?.trim() ?? "");
     if (match) return Number(match[1]);
+  }
+  return null;
+}
+
+/** Id of an envio of the sale (D-323): "porto-alegre", "santa-cruz-do-sul". */
+export const SHIPMENT_ID = /^[a-z0-9-]{1,60}$/;
+
+/** Tag on the Melhor Envio order of one envio of a sale with two origins, so F2 records it on that envio. */
+export const shipmentTag = (id: string) => `Envio ${id}`;
+const SHIPMENT_TAG = /^Envio ([a-z0-9-]{1,60})$/;
+
+export function shipmentFromTags(tags: (string | null | undefined)[]): string | null {
+  for (const tag of tags) {
+    const match = SHIPMENT_TAG.exec(tag?.trim() ?? "");
+    if (match) return match[1];
   }
   return null;
 }
@@ -112,6 +127,37 @@ export const saleResponseSchema = z.looseObject({
     )
     .nullish(),
   envios: z.array(labelSchema).nullish(),
+  /** D-323: the envio asked with ?remessa= (its note, volumes, freight and labels), or null. */
+  remessa: z.string().nullish(),
+  /** D-323: the envios of the sale (one per origin); a sale of one origin has one. */
+  remessas: z.array(z.unknown()).nullish(),
+});
+
+/** One envio of the sale (F1 `remessas[]`); a malformed one is left out rather than failing the sale. */
+const shipmentSchema = z.looseObject({
+  id: z.string().regex(SHIPMENT_ID),
+  rotulo: text,
+  indice: number,
+  total: number,
+  origem: text,
+  cepOrigem: text,
+  itens: z
+    .array(z.looseObject({ nome: text, opcoes: text, quantidade: number, unidade: text }))
+    .nullish()
+    .transform((items) => items ?? []),
+  pesoLiquidoKg: number,
+  volumes: z.looseObject({ quantidadeCaixas: number, pesoBrutoKg: number, pesoLiquidoKg: number }).nullish(),
+  servicoCotado: z
+    .looseObject({ transportadora: text, servico: text, valorCentavos: number, prazoDiasUteis: number })
+    .nullish(),
+  nota: z
+    .looseObject({ tipo: text, numero: z.union([z.number(), z.string()]).nullish(), chave: text })
+    .nullish(),
+  etiquetas: z
+    .array(labelSchema)
+    .nullish()
+    .transform((labels) => labels ?? []),
+  despacho: z.looseObject({ em: text, rastreio: text }).nullish(),
 });
 
 /** Only the labels of the same answer, when nothing else of the sale matters. */
@@ -170,7 +216,58 @@ export type SistemaSale = {
   chosen: SaleFreight | null;
   labels: SaleLabel[];
   warnings: string[];
+  /** D-323: the envio this answer is about (its note, boxes, freight and labels), or null for the whole sale. */
+  shipment: string | null;
+  /** D-323: the envios of the sale; with more than one, the label is made one envio at a time. */
+  shipments: SaleShipment[];
 };
+
+/** One envio of a sale (D-323): its origin, items, note and labels. */
+export type SaleShipment = {
+  id: string;
+  /** "Pulseiras — Porto Alegre"; empty for a sale of one origin. */
+  label: string;
+  index: number;
+  total: number;
+  /** The app's origin for the envio's CEP; null when the app has no origin there. */
+  origin: OriginId | null;
+  originName: string;
+  originCep: string;
+  items: { name: string; options: string; quantity: number | null; unit: string }[];
+  netWeight: number | null;
+  boxes: number | null;
+  grossWeight: number | null;
+  quoted: SaleFreight | null;
+  /** The note of the label (the remessa when there is one); null while the envio has no authorized note. */
+  invoice: { kind: InvoiceKind; number: string; key: string } | null;
+  labels: SaleLabel[];
+  /** Tracking typed when the envio was marked dispatched in the system, or "" ; null when not dispatched. */
+  dispatched: { tracking: string } | null;
+};
+
+/** The sale has two origins: each envio gets its own label. */
+export const hasManyShipments = (sale: Pick<SistemaSale, "shipments">) => sale.shipments.length > 1;
+
+/** The envio on screen, when the sale has several. */
+export const currentShipment = (sale: Pick<SistemaSale, "shipment" | "shipments">) =>
+  sale.shipments.length > 1 ? (sale.shipments.find((item) => item.id === sale.shipment) ?? null) : null;
+
+/** "Envio 1 de 2 · Ingressos — Santa Cruz do Sul" */
+export const shipmentName = (shipment: Pick<SaleShipment, "index" | "total" | "label" | "originName">) =>
+  `Envio ${shipment.index} de ${shipment.total} · ${shipment.label || shipment.originName}`;
+
+/**
+ * Block 161 rule 3: the note of one envio never goes on the label of the other. The message when
+ * `key` is the note of another envio of the sale on screen; null when it is not.
+ */
+export function otherShipmentKey(sale: Pick<SistemaSale, "shipment" | "shipments">, key: string): string | null {
+  const current = currentShipment(sale);
+  const digits = onlyDigits(key);
+  if (!current || digits.length !== 44) return null;
+  const other = sale.shipments.find((item) => item.id !== current.id && item.invoice?.key === digits);
+  if (!other) return null;
+  return `Esta nota é do ${shipmentName(other)}: não pode ir na etiqueta do ${shipmentName(current)}. Use a nota deste envio.`;
+}
 
 const round = (value: number, decimals: number) => Number(value.toFixed(decimals));
 const toCents = (value: number) => Math.round(value * 100);
@@ -224,6 +321,62 @@ function readInvoice(xml: string | null | undefined): { invoice: LoadedNfe | nul
   }
 }
 
+const toLabel = (label: z.output<typeof labelSchema>): SaleLabel => ({
+  id: label.melhorEnvioId,
+  carrier: label.transportadora,
+  service: label.servico,
+  price: label.valorPagoCentavos === null ? null : label.valorPagoCentavos / 100,
+  tracking: label.rastreio,
+  status: label.situacao,
+});
+
+/** The app's origin whose CEP is the envio's; null when none is. */
+const originByCep = (cep: string): OriginId | null => ORIGINS.find((origin) => origin.cep === onlyDigits(cep))?.id ?? null;
+
+function readShipments(raw: unknown[] | null | undefined): SaleShipment[] {
+  const shipments: SaleShipment[] = [];
+  for (const item of raw ?? []) {
+    const parsed = shipmentSchema.safeParse(item);
+    if (!parsed.success) continue;
+    const value = parsed.data;
+    const quoted = value.servicoCotado;
+    const note = value.nota;
+    const key = onlyDigits(note?.chave ?? "");
+    shipments.push({
+      id: value.id,
+      label: value.rotulo,
+      index: Math.trunc(value.indice ?? shipments.length + 1),
+      total: Math.trunc(value.total ?? raw?.length ?? 1),
+      origin: originByCep(value.cepOrigem),
+      originName: value.origem,
+      originCep: onlyDigits(value.cepOrigem),
+      items: value.itens.map((line) => ({ name: line.nome, options: line.opcoes, quantity: line.quantidade, unit: line.unidade })),
+      netWeight: value.pesoLiquidoKg,
+      boxes: value.volumes?.quantidadeCaixas ?? null,
+      grossWeight: value.volumes?.pesoBrutoKg ?? null,
+      quoted: quoted
+        ? {
+            carrier: quoted.transportadora,
+            service: quoted.servico,
+            serviceId: null,
+            price: quoted.valorCentavos === null ? null : quoted.valorCentavos / 100,
+            days: quoted.prazoDiasUteis,
+          }
+        : null,
+      invoice: note
+        ? {
+            kind: note.tipo === "remessa" ? "remessa" : "venda",
+            number: note.numero === null || note.numero === undefined ? "" : String(note.numero),
+            key,
+          }
+        : null,
+      labels: value.etiquetas.map(toLabel),
+      dispatched: value.despacho ? { tracking: value.despacho.rastreio } : null,
+    });
+  }
+  return shipments;
+}
+
 /** The reduced view of a sale that goes to the browser. */
 export function toSistemaSale(response: SaleResponse): SistemaSale {
   const volumes = response.volumes;
@@ -269,7 +422,15 @@ export function toSistemaSale(response: SaleResponse): SistemaSale {
         days: first.prazoDiasUteis,
       }
     : null;
-  if (freights.length > 1) {
+  const shipments = readShipments(response.remessas);
+  const shipment = response.remessa && shipments.some((item) => item.id === response.remessa) ? response.remessa : null;
+  const envio = shipments.length > 1 ? (shipments.find((item) => item.id === shipment) ?? null) : null;
+  // An envio leaves from its own origin; the sale's default origin is for the whole sale.
+  const origin = envio?.origin ?? originFrom(response.origemPadrao);
+  if (envio && !envio.origin) {
+    warnings.push(`O app não tem a origem ${envio.originName || formatCep(envio.originCep)} deste envio: confira a origem antes de cotar.`);
+  }
+  if (freights.length > 1 && shipments.length <= 1) {
     warnings.push(`A venda tem ${freights.length} remessas com frete. Esta tela faz a etiqueta da nota inteira: confira a origem e os volumes.`);
   }
 
@@ -289,7 +450,7 @@ export function toSistemaSale(response: SaleResponse): SistemaSale {
 
   return {
     number: response.numero,
-    origin: originFrom(response.origemPadrao),
+    origin,
     postalCode,
     recipient,
     boxes,
@@ -299,15 +460,10 @@ export function toSistemaSale(response: SaleResponse): SistemaSale {
     invoiceNumber: invoice?.nfe.number ?? (note?.numero === null || note?.numero === undefined ? "" : String(note.numero)),
     invoiceKind: note?.tipo === "remessa" ? "remessa" : "venda",
     chosen,
-    labels: (response.envios ?? []).map((label) => ({
-      id: label.melhorEnvioId,
-      carrier: label.transportadora,
-      service: label.servico,
-      price: label.valorPagoCentavos === null ? null : label.valorPagoCentavos / 100,
-      tracking: label.rastreio,
-      status: label.situacao,
-    })),
+    labels: (response.envios ?? []).map(toLabel),
     warnings,
+    shipment,
+    shipments,
   };
 }
 
@@ -378,6 +534,8 @@ export type LabelRecord = {
   situacao: LabelSituation;
   /** Only when the contract quoted again for the invoice's CEP (block 125). */
   recotacao?: RequoteRecord;
+  /** D-323: the envio of the label in a sale with two origins (the id of F1 remessas[]). */
+  remessa?: string;
 };
 
 /** Body of POST {SISTEMA_API_URL}/vendas/{numero}/envio. */
@@ -389,6 +547,8 @@ export function labelRecord(order: {
   tracking: string | null;
   situation: LabelSituation;
   requote?: Requote | null;
+  /** The envio of a sale with two origins: from the order's tag, or from F3 for an order made outside the app. */
+  shipment?: string | null;
 }): LabelRecord {
   const tracking = order.tracking?.trim() ?? "";
   const valid = TRACKING.test(tracking);
@@ -401,6 +561,7 @@ export function labelRecord(order: {
     linkRastreio: valid ? `https://melhorrastreio.com.br/rastreio/${encodeURIComponent(tracking)}` : null,
     situacao: order.situation,
     ...(order.requote ? { recotacao: requoteRecord(order.requote, order.price) } : {}),
+    ...(order.shipment ? { remessa: order.shipment } : {}),
   };
 }
 

@@ -204,3 +204,24 @@ describe("syncSales: orders made outside the app (no tag), by the NF-e key (F3)"
     expect(calls.filter((call) => call.url.startsWith(`${SISTEMA}/vendas`))).toHaveLength(0);
   });
 });
+
+describe("syncSales: a sale with two origins (block 161)", () => {
+  const K1 = "4326110000000000000055002000009917100009917".padEnd(44, "0");
+
+  test("each label goes to its envio: from the order's tag, or from F3 for an order made outside the app", async () => {
+    const calls = stub(
+      [
+        order(A, "generated", "AB123456789BR", ["Venda 8060", "Envio porto-alegre"]),
+        order(B, "released", "JD0000000001", [], K1), // outside the app: F3 says the note is Santa Cruz do Sul's
+      ],
+      { 8060: sale(8060, []) },
+      () => jsonResponse(200, { ok: true, vendas: [{ chave: K1, numero: 8060, remessa: "santa-cruz-do-sul" }] }),
+    );
+    expect(await syncSales()).toMatchObject({ sales: 1, sent: 2, updated: [8060], failed: [] });
+    const posts = calls.filter((call) => call.method === "POST" && call.url.endsWith("/envio"));
+    expect(posts.map((call) => [call.url, (call.body as { melhorEnvioId: string; remessa?: string }).remessa])).toEqual([
+      [`${SISTEMA}/vendas/8060/envio`, "porto-alegre"],
+      [`${SISTEMA}/vendas/8060/envio`, "santa-cruz-do-sul"],
+    ]);
+  });
+});
