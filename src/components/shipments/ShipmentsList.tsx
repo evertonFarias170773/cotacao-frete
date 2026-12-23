@@ -308,6 +308,7 @@ export function ShipmentsList({ sistemaEnabled = false }: { sistemaEnabled?: boo
                     linked={saleOf(item)!.linked}
                     status={item.status}
                     tracking={item.tracking}
+                    generated={item.generated}
                     canceled={cancelled.has(item.id)}
                   />
                 )}

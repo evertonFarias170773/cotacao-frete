@@ -408,7 +408,9 @@ export async function saleLabelRecord(
     throw new QuoteError(409, `Este envio é da venda ${tagged}, não da venda ${linked.sale}.`);
   }
   if (!sale) throw new QuoteError(422, "Este envio não é de uma venda do sistema.");
-  const situation = canceled ? "cancelada" : situationFor(order.status ?? "", order.tracking ?? order.self_tracking ?? null);
+  const situation = canceled
+    ? "cancelada"
+    : situationFor(order.status ?? "", order.tracking ?? order.self_tracking ?? null, Boolean(order.generated_at));
   if (!situation) throw new QuoteError(409, "A etiqueta deste envio ainda não foi gerada.");
   return {
     sale,
@@ -686,7 +688,7 @@ export async function recentSaleOrders(pages: number): Promise<SaleOrder[]> {
       const sale = saleNumberFromTags(tags);
       const invoiceKey = (order.invoice?.key ?? "").replace(/\D/g, "");
       const tracking = order.tracking ?? order.self_tracking ?? null;
-      const situation = situationFor(order.status ?? "", tracking);
+      const situation = situationFor(order.status ?? "", tracking, Boolean(order.generated_at));
       if (!situation || (!sale && invoiceKey.length !== 44)) continue;
       found.push({
         sale,

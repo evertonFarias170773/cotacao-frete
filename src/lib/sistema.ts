@@ -507,12 +507,14 @@ export type LabelSituation = (typeof LABEL_SITUATIONS)[number];
 const POSTED = new Set(["posted", "received", "delivered", "undelivered"]);
 
 /** Situation the system records for a Melhor Envio status; null while the label does not exist yet. */
-export function situationFor(status: string, tracking: string | null = null): LabelSituation | null {
+export function situationFor(status: string, tracking: string | null = null, generated = false): LabelSituation | null {
   if (status === "canceled") return "cancelada";
   if (POSTED.has(status)) return "postada";
   if (status === "generated") return "gerada";
   // Paid and already with a tracking code (Azul Cargo gives it at payment): the label exists for the sale.
   if (status === "released" && (tracking?.trim() ?? "") !== "") return "gerada";
+  // Paid with `generated_at` set: the label exists (and prints) even if the status has not moved yet.
+  if (status === "released" && generated) return "gerada";
   return null;
 }
 
@@ -570,8 +572,8 @@ export const recordSignature = (record: Pick<LabelRecord, "situacao" | "rastreio
   `${record.situacao}|${record.rastreio ?? ""}`;
 
 /** The signature the record of an order would have now; null while there is nothing to record. */
-export function expectedSignature(status: string, tracking: string | null): string | null {
-  const situacao = situationFor(status, tracking);
+export function expectedSignature(status: string, tracking: string | null, generated = false): string | null {
+  const situacao = situationFor(status, tracking, generated);
   if (!situacao) return null;
   const code = tracking?.trim() ?? "";
   return recordSignature({ situacao, rastreio: TRACKING.test(code) ? code : null });

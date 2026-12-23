@@ -253,6 +253,10 @@ describe("the label sent back to the system", () => {
     expect(situationFor("released", "AZ0001")).toBe("gerada");
     expect(situationFor("released", " ")).toBeNull();
     expect(situationFor("pending")).toBeNull();
+    // Block 166: generated_at set while the status still says "released" (Buslog): the label exists.
+    expect(situationFor("released", null, true)).toBe("gerada");
+    expect(situationFor("pending", null, true)).toBeNull();
+    expect(situationFor("canceled", null, true)).toBe("cancelada");
   });
 
   test("a tracking code the system would refuse goes without it, never with a broken link", () => {
@@ -266,6 +270,7 @@ describe("the label sent back to the system", () => {
     expect(expectedSignature("generated", null)).toBe("gerada|");
     expect(expectedSignature("generated", "AB123BR")).toBe("gerada|AB123BR");
     expect(expectedSignature("posted", "AB123BR")).toBe("postada|AB123BR");
+    expect(expectedSignature("released", null, true)).toBe("gerada|");
   });
 
   test("the sale tag goes and comes back", () => {

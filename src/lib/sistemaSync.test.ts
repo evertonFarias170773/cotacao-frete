@@ -14,7 +14,12 @@ const sale = (numero: number, envios: unknown[]) => ({ ...saleFixture, numero, e
 type Call = { url: string; method: string; body: unknown };
 
 /** The account's shipments (one page) and the system, behind one fetch. */
-function stub(orders: Record<string, unknown>[], sales: Record<number, unknown>, keySales: () => Response = () => jsonResponse(200, { ok: true, vendas: [] })) {
+function stub(
+  orders: Record<string, unknown>[],
+  sales: Record<number, unknown>,
+  keySales: () => Response = () => jsonResponse(200, { ok: true, vendas: [] }),
+  record: () => Response = () => jsonResponse(200, { ok: true }),
+) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -24,7 +29,7 @@ function stub(orders: Record<string, unknown>[], sales: Record<number, unknown>,
       if (target === `${SISTEMA}/notas/vendas`) return keySales();
       if (target.startsWith(SISTEMA)) {
         const number = Number(/vendas\/(\d+)/.exec(target)?.[1]);
-        if (method === "POST") return jsonResponse(200, { ok: true });
+        if (method === "POST") return record();
         return sales[number] ? jsonResponse(200, sales[number]) : jsonResponse(404, { erro: { codigo: "NAO_ENCONTRADA" } });
       }
       return jsonResponse(200, { current_page: 1, last_page: 1, total: orders.length, data: orders });
@@ -223,5 +228,56 @@ describe("syncSales: a sale with two origins (block 161)", () => {
       [`${SISTEMA}/vendas/8060/envio`, "porto-alegre"],
       [`${SISTEMA}/vendas/8060/envio`, "santa-cruz-do-sul"],
     ]);
+  });
+});
+
+describe("syncSales: a label that failed on screen fixes itself (block 166)", () => {
+  // Fictitious Buslog order: paid, label generated (generated_at) but the status still says "released".
+  const buslog = (id: string, tags: string[], generatedAt: string | null = "2026-12-23 12:44:40") => ({
+    ...order(id, "released", null, tags),
+    generated_at: generatedAt,
+    price: 98.4,
+    service: { name: "Rodoviário", company: { name: "Buslog" } },
+  });
+  const posts = (calls: Call[]) => calls.filter((call) => call.method === "POST" && call.url.endsWith("/envio"));
+
+  test("a Buslog label already generated, still with no tracking, is recorded on its sale (one origin)", async () => {
+    const calls = stub([buslog(A, ["cotador-fretes", "Venda 2001", "Envio porto-alegre"])], { 2001: sale(2001, []) });
+    expect(await syncSales()).toMatchObject({ sales: 1, sent: 1, updated: [2001], failed: [] });
+    expect(posts(calls)[0]).toMatchObject({
+      url: `${SISTEMA}/vendas/2001/envio`,
+      body: { melhorEnvioId: A, transportadora: "Buslog", servico: "Rodoviário", situacao: "gerada", rastreio: null, remessa: "porto-alegre" },
+    });
+  });
+
+  test("a label still being generated waits for the next run, then goes", async () => {
+    stub([buslog(A, ["Venda 2001"], null)], { 2001: sale(2001, []) });
+    expect(await syncSales()).toMatchObject({ sales: 0, sent: 0 });
+    vi.unstubAllGlobals();
+    const calls = stub([buslog(A, ["Venda 2001"])], { 2001: sale(2001, []) });
+    expect(await syncSales()).toMatchObject({ sales: 1, sent: 1, updated: [2001] });
+    expect(posts(calls)).toHaveLength(1);
+  });
+
+  test("F2 refused now: the run reports it and the next run records it (nothing is bought again)", async () => {
+    let calls = stub([buslog(A, ["Venda 2001"])], { 2001: sale(2001, []) }, undefined, () => jsonResponse(500, { erro: { codigo: "ERRO_INTERNO" } }));
+    expect(await syncSales()).toMatchObject({ sent: 0, failed: [{ sale: 2001, reason: "Não foi possível falar com o sistema agora." }] });
+    expect(calls.some((call) => !call.url.startsWith(SISTEMA) && call.method !== "GET")).toBe(false);
+    vi.unstubAllGlobals();
+    calls = stub([buslog(A, ["Venda 2001"])], { 2001: sale(2001, []) });
+    expect(await syncSales()).toMatchObject({ sent: 1, updated: [2001], failed: [] });
+    expect(calls.filter((call) => !call.url.startsWith(SISTEMA)).every((call) => call.method === "GET")).toBe(true);
+  });
+
+  test("two origins: the Buslog label of one envio goes to that envio only", async () => {
+    const calls = stub(
+      [
+        buslog(A, ["Venda 2002", "Envio porto-alegre"]),
+        order(B, "generated", "JD0000000002", ["Venda 2002", "Envio santa-cruz-do-sul"]),
+      ],
+      { 2002: sale(2002, []) },
+    );
+    expect(await syncSales()).toMatchObject({ sales: 1, sent: 2, updated: [2002] });
+    expect(posts(calls).map((call) => (call.body as { remessa?: string }).remessa)).toEqual(["porto-alegre", "santa-cruz-do-sul"]);
   });
 });

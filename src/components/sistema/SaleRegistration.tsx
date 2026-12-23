@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Loader2, RotateCw, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Link2, Loader2, Printer, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { callApi } from "@/lib/apiClient";
 import { expectedSignature } from "@/lib/sistema";
@@ -12,6 +12,8 @@ type Props = {
   /** Melhor Envio status of the order and its tracking, as last read. */
   status: string;
   tracking: string | null;
+  /** Melhor Envio already set `generated_at`: the label exists even while the status still says "released". */
+  generated?: boolean;
   /** The app has just cancelled this label. */
   canceled?: boolean;
   /** The order has no "Venda N" tag: it was linked to the sale on screen (its NF-e is checked). */
@@ -29,8 +31,8 @@ const accepted = (stored: string | null, expected: string) =>
  * new (generated, tracking, posted, cancelled). A failure never touches the label: it only offers
  * to try again.
  */
-export function SaleRegistration({ order, sale, status, tracking, canceled = false, linked = false }: Props) {
-  const expected = expectedSignature(canceled ? "canceled" : status, tracking);
+export function SaleRegistration({ order, sale, status, tracking, generated = false, canceled = false, linked = false }: Props) {
+  const expected = expectedSignature(canceled ? "canceled" : status, tracking, generated);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const sentFor = useRef<string | null>(null);
   const alreadyAccepted = expected !== null && accepted(loadSaleSync(order), expected);
@@ -81,22 +83,32 @@ export function SaleRegistration({ order, sale, status, tracking, canceled = fal
       </p>
     );
   }
+  const action =
+    "inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 px-3 font-medium transition hover:bg-amber-100 dark:border-amber-800 dark:hover:bg-amber-900/40";
   return (
-    <div className="space-y-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-100" role="alert">
-      <p className="flex items-start gap-1.5">
-        <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-        <span>
-          Não registrado no sistema (venda {sale}).{attempt?.error ? ` ${attempt.error}` : ""} A etiqueta continua válida.
-        </span>
+    <div
+      className="space-y-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+      role="alert"
+      data-testid="sale-registration-failed"
+    >
+      <p className="flex items-start gap-1.5 font-semibold">
+        <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        A etiqueta NÃO foi registrada na venda {sale} do sistema.
       </p>
-      <button
-        type="button"
-        onClick={() => void send(expected)}
-        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 px-3 font-medium transition hover:bg-amber-100 dark:border-amber-800 dark:hover:bg-amber-900/40"
-      >
-        <RotateCw className="h-3.5 w-3.5" aria-hidden />
-        Tentar de novo
-      </button>
+      <p className="text-xs">
+        {attempt?.error ? `${attempt.error} ` : ""}A etiqueta está paga e vale: não compre outra. Imprima por aqui e registre de
+        novo; se não der agora, a atualização automática (a cada 2 horas) registra sozinha.
+      </p>
+      <div className="flex flex-wrap gap-2 text-xs">
+        <button type="button" onClick={() => void send(expected)} className={action}>
+          <Link2 className="h-3.5 w-3.5" aria-hidden />
+          Registrar na venda
+        </button>
+        <a href={`/api/shipments/labels/print?order=${order}`} target="_blank" rel="noopener" className={action}>
+          <Printer className="h-3.5 w-3.5" aria-hidden />
+          Imprimir etiqueta
+        </a>
+      </div>
     </div>
   );
 }

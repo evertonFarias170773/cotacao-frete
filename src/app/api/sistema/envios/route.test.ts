@@ -73,8 +73,19 @@ describe("POST /api/sistema/envios", () => {
     expect(calls.filter((call) => !call.url.startsWith(SISTEMA)).every((call) => call.method === "GET")).toBe(true);
   });
 
+  test("a Buslog label generated but still 'released', with no tracking, is recorded (block 166)", async () => {
+    const calls = stubBoth(
+      { status: "released", tracking: null, generated_at: "2026-12-23 12:44:40", service: { name: "Rodoviário", company: { name: "Buslog" } } },
+      () => jsonResponse(200, { ok: true }),
+    );
+    const response = await POST(await authedRequest(url, jsonBody({ order: ID })));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ sale: 1001, situation: "gerada", tracking: null, signature: "gerada|" });
+    expect(calls.find((call) => call.url.startsWith(SISTEMA))?.body).toMatchObject({ transportadora: "Buslog", situacao: "gerada" });
+  });
+
   test("a label not generated yet is not sent to the system", async () => {
-    const calls = stubBoth({ status: "released" }, () => jsonResponse(200, { ok: true }));
+    const calls = stubBoth({ status: "released", generated_at: null }, () => jsonResponse(200, { ok: true }));
     const response = await POST(await authedRequest(url, jsonBody({ order: ID })));
     expect(response.status).toBe(409);
     expect(calls.some((call) => call.url.startsWith(SISTEMA))).toBe(false);

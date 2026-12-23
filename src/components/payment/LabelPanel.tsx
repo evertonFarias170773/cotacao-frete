@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Loader2, Printer, RotateCw, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, Printer, RefreshCw, RotateCw, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { callApi } from "@/lib/apiClient";
 import { SaleRegistration } from "../sistema/SaleRegistration";
@@ -22,6 +22,8 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
   const [error, setError] = useState<string | null>(null);
   const [timedOut, setTimedOut] = useState(false);
   const [retrying, setRetrying] = useState<string | null>(null);
+  // Bumped to follow the labels again (after a retry or "Conferir de novo").
+  const [round, setRound] = useState(0);
   // Guards the one-off generation against the double effect run of React's development mode.
   const started = useRef(false);
 
@@ -33,6 +35,7 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
       });
       setResults((current) => ({ ...current, ...Object.fromEntries(list.map((r) => [r.id, r])) }));
       setTimedOut(false);
+      setRound((value) => value + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível gerar a etiqueta.");
     }
@@ -44,8 +47,10 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
     void generate(orders);
   }, [orders]);
 
-  // Follows the labels sent for generation until each is ready, for up to two minutes.
-  const waiting = orders.filter((id) => results[id]?.ok && !labels[id]?.generated);
+  // Follows the labels sent for generation until each is ready, for up to two minutes. A refusal is
+  // followed too: Melhor Envio sometimes generates the label anyway (block 166, Buslog), and a label
+  // that exists must show up here to be printed and recorded on the sale.
+  const waiting = orders.filter((id) => results[id] && !labels[id]?.generated);
   const waitingKey = waiting.join(",");
   useEffect(() => {
     if (!waitingKey) return;
@@ -70,7 +75,12 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
       active = false;
       clearTimeout(timer);
     };
-  }, [waitingKey]);
+  }, [waitingKey, round]);
+
+  function checkAgain() {
+    setTimedOut(false);
+    setRound((value) => value + 1);
+  }
 
   async function retry(id: string) {
     setRetrying(id);
@@ -130,7 +140,14 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
                     {label.waybill ? "Só a etiqueta" : "Imprimir etiqueta"}
                   </a>
                   {saleNumber !== undefined && (
-                    <SaleRegistration order={id} sale={saleNumber} status={label.status} tracking={label.tracking} linked={saleLinked} />
+                    <SaleRegistration
+                      order={id}
+                      sale={saleNumber}
+                      status={label.status}
+                      tracking={label.tracking}
+                      generated={label.generated}
+                      linked={saleLinked}
+                    />
                   )}
                 </>
               ) : result && !result.ok ? (
@@ -138,6 +155,16 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
                   <p className="flex items-start gap-1.5 text-red-700 dark:text-red-300">
                     <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                     {result.message || "A transportadora recusou a geração."}
+                  </p>
+                  <p className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400" role="status">
+                    {timedOut ? (
+                      "A etiqueta não apareceu no Melhor Envio. Se ela aparecer depois, a tela Envios e a atualização automática registram na venda."
+                    ) : (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                        Conferindo no Melhor Envio se a etiqueta saiu mesmo assim…
+                      </>
+                    )}
                   </p>
                   <button
                     type="button"
@@ -150,9 +177,20 @@ export function LabelPanel({ orders, saleNumber, saleLinked = false }: { orders:
                   </button>
                 </>
               ) : timedOut ? (
-                <p className="text-zinc-500 dark:text-zinc-400">
-                  A transportadora ainda está processando. A etiqueta aparece na tela Envios quando ficar pronta.
-                </p>
+                <div className="space-y-2">
+                  <p className="text-zinc-500 dark:text-zinc-400">
+                    A transportadora ainda está processando. A etiqueta já está paga: não compre outra. Quando ficar pronta,
+                    ela aparece na tela Envios e é registrada na venda sozinha.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={checkAgain}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-sm font-medium transition hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                  >
+                    <RefreshCw className="h-4 w-4" aria-hidden />
+                    Conferir de novo
+                  </button>
+                </div>
               ) : (
                 <p className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />

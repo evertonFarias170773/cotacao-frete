@@ -1,5 +1,11 @@
 # Mudanças do app de etiquetas
 
+## 23/12/2026 — etiqueta que a transportadora "recusou" mas saiu: a tela e a rotina se corrigem sozinhas (bloco 166)
+
+- Na geração, uma resposta de recusa (ou sem o pedido) deixava a tela parada no erro: ela não conferia mais o Melhor Envio, não mostrava o botão de imprimir e não registrava na venda, mesmo quando a etiqueta saía. Agora a tela continua conferindo por 2 minutos ("Conferindo no Melhor Envio se a etiqueta saiu mesmo assim…"); se a etiqueta aparecer, mostra "Pronta", o botão de imprimir e registra na venda. Depois do tempo, há "Conferir de novo".
+- Pedido pago com `generated_at` preenchido e status ainda "released", sem rastreio (como a Buslog pode ficar), conta como etiqueta gerada: entra no registro da tela, no botão "Atualizar" e na rotina de 2 h. Antes a tela dizia "Pronta" e não registrava nada.
+- Registro que falha: o aviso diz em destaque "A etiqueta NÃO foi registrada na venda N do sistema", lembra que a etiqueta já está paga e oferece "Registrar na venda" e "Imprimir etiqueta", sem comprar outra.
+
 ## 23/12/2026 — venda com duas origens: uma etiqueta por envio (bloco 161; D-323 do site)
 
 - Venda com dois envios (ingressos de Santa Cruz do Sul, pulseiras de Porto Alegre): o quadro "Venda do sistema" lista os dois, cada um com origem e CEP, itens, peso, volumes, serviço cotado, nota e situação da etiqueta. O usuário escolhe um por vez ("Fazer a etiqueta deste envio"); "Trocar de envio" volta à lista, lida de novo.
